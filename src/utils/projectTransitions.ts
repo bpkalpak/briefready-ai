@@ -1,0 +1,830 @@
+import {
+  AcceptanceCriterion,
+  ActivityEvent,
+  AppPage,
+  ApprovedScopeBaseline,
+  ClarificationReply,
+  Conflict,
+  FinalBriefDocument,
+  Project,
+  ProposedChange,
+  Requirement,
+  RequirementStatus,
+  ScopeChangeDecision,
+} from '../types/briefready';
+import type { ServiceMetadata } from '../services/briefApiService';
+import { rankAndDeduplicateQuestions } from './clarificationRanking';
+import { createStableId } from './scoring';
+
+export interface TransitionResult {
+  project: Project;
+  ok: boolean;
+  error?: string;
+}
+
+export function appendActivityEvent(
+  project: Project,
+  actor: string,
+  summary: string,
+  targetPage: AppPage,
+  kind: ActivityEvent['kind']
+): ActivityEvent[] {
+  const event: ActivityEvent = {
+    id: createStableId('act'),
+    projectId: project.id,
+    timestamp: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    actor,
+    summary,
+    targetPage,
+    kind,
+  };
+  return [event, ...project.activityLog].slice(0, 25);
+}
+
+export function applyUpdateRequirement(
+  project: Project,
+  reqId: string,
+  updates: Partial<Pick<Requirement, 'title' | 'description' | 'category' | 'status' | 'uncertaintyReason'>>
+): TransitionResult {
+  const existing = project.requirements.find((r) => r.id === reqId);
+  if (!existing) {
+    return { project, ok: false, error: 'Requirement not found.' };
+  }
+
+  const nextStatus = updates.status ?? existing.status;
+  if (nextStatus === 'confirmed' && existing.evidenceRefs.length === 0) {
+    return {
+      project,
+      ok: false,
+      error:
+        'Cannot mark a requirement as Confirmed without verbatim source or clarification evidence.',
+    };
+  }
+
+  const updatedReqs = project.requirements.map((req) => {
+    if (req.id !== reqId) return req;
+    let nextProvenance = req.provenance;
+    if (nextStatus === 'confirmed' && req.evidenceRefs.length > 0 && req.provenance === 'manual_unverified') {
+      nextProvenance = 'source_backed';
+    }
+    return {
+      ...req,
+      ...updates,
+      status: nextStatus,
+      provenance: nextProvenance,
+      updatedAt: new Date().toISOString(),
+    };
+  });
+
+  const targetReq = updatedReqs.find((r) => r.id === reqId);
+  const rerankedQuestions = rankAndDeduplicateQuestions(
+    project.clarificationQuestions,
+    updatedReqs,
+    project.conflicts
+  );
+
+  return {
+    ok: true,
+    project: {
+      ...project,
+      requirements: updatedReqs,
+      clarificationQuestions: rerankedQuestions,
+      activityLog: appendActivityEvent(
+        project,
+        'Requirement Editor',
+        `Updated ${targetReq?.code ?? 'requirement'} (${targetReq?.status ?? 'edited'}).`,
+        'workspace',
+        'analysis'
+      ),
+    },
+  };
+}
+
+export function applyAddMissingOrUnclearRequirement(
+  project: Project,
+  input: { title: string; description: string; category: string; status: RequirementStatus }
+): TransitionResult {
+  if (input.status === 'confirmed') {
+    return {
+      project,
+      ok: false,
+      error:
+        'Unsupported requirements without source evidence cannot be created as Confirmed. Choose Missing or Unclear.',
+    };
+  }
+
+  const nextCode = `REQ-${String(project.requirements.length + 1).padStart(2, '0')}`;
+  const newReq: Requirement = {
+    id: createStableId('req'),
+    projectId: project.id,
+    code: nextCode,
+    title: input.title.trim(),
+    description: input.description.trim(),
+    category: input.category.trim() || 'General Scope',
+    status: input.status,
+    provenance: 'synthetic_gap',
+    evidenceRefs: [],
+    uncertaintyReason: 'Manually logged gap without source message evidence.',
+    updatedAt: new Date().toISOString(),
+  };
+
+  const nextReqs = [...project.requirements, newReq];
+  return {
+    ok: true,
+    project: {
+      ...project,
+      requirements: nextReqs,
+      activityLog: appendActivityEvent(
+        project,
+        'Scope Reviewer',
+        `Logged ${nextCode} (${input.status}) without source quote.`,
+        'workspace',
+        'analysis'
+      ),
+    },
+  };
+}
+
+export function applyRecordClarificationReply(
+  project: Project,
+  questionCode: string,
+  questionId: string,
+  reply: ClarificationReply,
+  proposedChange: ProposedChange,
+  meta: ServiceMetadata
+): Project {
+  const targetReq = project.requirements.find((r) => r.id === proposedChange.requirementId);
+  const enrichedChange: ProposedChange = {
+    ...proposedChange,
+    baseRequirementUpdatedAt: proposedChange.baseRequirementUpdatedAt ?? targetReq?.updatedAt,
+  };
+
+  const updatedQuestions = project.clarificationQuestions.map((q) =>
+    q.id === questionId ? { ...q, status: 'answered' as const } : q
+  );
+
+  return {
+    ...project,
+    clarificationReplies: [reply, ...project.clarificationReplies],
+    proposedChanges: [enrichedChange, ...project.proposedChanges],
+    clarificationQuestions: rankAndDeduplicateQuestions(
+      updatedQuestions,
+      project.requirements,
+      project.conflicts
+    ),
+    activityLog: appendActivityEvent(
+      project,
+      meta.mode === 'gemini_live'
+        ? `Clarification Engine (${meta.model ?? 'Gemini'})`
+        : 'Clarification Engine (Fallback)',
+      `Generated diff proposal for ${questionCode} -> ${proposedChange.requirementCode}.`,
+      'clarifications',
+      'clarification'
+    ),
+  };
+}
+
+export function applyAcceptProposedChange(project: Project, changeId: string): TransitionResult {
+  const change = project.proposedChanges.find((c) => c.id === changeId);
+  if (!change) {
+    return { project, ok: false, error: 'Clarification diff not found.' };
+  }
+  if (change.status !== 'pending') {
+    return {
+      project,
+      ok: false,
+      error: `Cannot accept diff ${change.requirementCode}: its current status is "${change.status}".`,
+    };
+  }
+
+  const targetReq = project.requirements.find((r) => r.id === change.requirementId);
+  if (!targetReq) {
+    return { project, ok: false, error: 'Target requirement for this diff no longer exists.' };
+  }
+
+  // Reject stale proposals if the target requirement was modified after diff generation
+  const updatedAtChanged =
+    Boolean(change.baseRequirementUpdatedAt) &&
+    targetReq.updatedAt !== change.baseRequirementUpdatedAt;
+  const snapshotChanged =
+    targetReq.title !== change.before.title ||
+    targetReq.category !== change.before.category ||
+    targetReq.status !== change.before.status ||
+    targetReq.description !== change.before.description;
+
+  const commercialChanged =
+    (change.briefFieldUpdates.budget && change.previousBriefFieldValues.budget !== project.finalBrief.budget) ||
+    (change.briefFieldUpdates.timeline && change.previousBriefFieldValues.timeline !== project.finalBrief.timeline);
+  if (updatedAtChanged || snapshotChanged || commercialChanged) {
+    return {
+      project,
+      ok: false,
+      error: `Stale clarification proposal for ${change.requirementCode}: requirement state changed since diff generation. Reject and regenerate the diff.`,
+    };
+  }
+
+  const reply = project.clarificationReplies.find((item) => item.id === change.replyId);
+  const quoteStart = reply?.replyText.indexOf(change.newEvidenceQuote) ?? -1;
+  if (!change.newEvidenceQuote.trim() || quoteStart < 0) {
+    return { project, ok: false, error: 'This proposal has no matching clarification evidence.' };
+  }
+
+  const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const nowIso = new Date().toISOString();
+
+  const updatedReqs = project.requirements.map((req) => {
+    if (req.id !== change.requirementId) return req;
+    const clarificationEvidence = {
+      id: createStableId('ev'),
+      sourceMessageId: 'clarification_reply_' + change.replyId,
+      quote: change.newEvidenceQuote,
+      startOffset: quoteStart,
+      endOffset: quoteStart + change.newEvidenceQuote.length,
+      confidenceLabel: 'clarification_quote' as const,
+    };
+    return {
+      ...req,
+      title: change.after.title,
+      description: change.after.description,
+      status: change.after.status,
+      category: change.after.category,
+      uncertaintyReason: change.after.uncertaintyReason,
+      provenance: 'clarification_backed' as const,
+      evidenceRefs: [...req.evidenceRefs, clarificationEvidence],
+      updatedAt: nowIso,
+    };
+  });
+
+  const updatedBrief = { ...project.finalBrief };
+  if (change.briefFieldUpdates.budget) {
+    updatedBrief.budget = change.briefFieldUpdates.budget;
+    updatedBrief.budgetProvenance = 'source_backed';
+  }
+  if (change.briefFieldUpdates.timeline) {
+    updatedBrief.timeline = change.briefFieldUpdates.timeline;
+    updatedBrief.timelineProvenance = 'source_backed';
+  }
+  if (change.briefFieldUpdates.outOfScope) {
+    updatedBrief.outOfScope = [
+      ...updatedBrief.outOfScope,
+      ...change.briefFieldUpdates.outOfScope,
+    ];
+  }
+
+  let nextConflicts = project.conflicts;
+  let createdConflictId = change.createdConflictId;
+  if (change.contradictsOriginal && !createdConflictId) {
+    createdConflictId = createStableId('conf');
+    const origEv = targetReq.evidenceRefs[0] ?? {
+      id: createStableId('ev'),
+      sourceMessageId: project.sourceMessages[0]?.id ?? 'src_1',
+      quote: targetReq.description,
+      startOffset: 0,
+      endOffset: targetReq.description.length,
+      confidenceLabel: 'inferred_gap' as const,
+    };
+    const conflictEntry: Conflict = {
+      id: createdConflictId,
+      projectId: project.id,
+      code: `CONF-${String(project.conflicts.length + 1).padStart(2, '0')}`,
+      title: `Clarification reply contradicts ${targetReq.code}`,
+      severity: 'high',
+      explanation:
+        change.contradictionNote ||
+        `Client clarification reply reverses or contradicts the earlier statement for ${targetReq.code}.`,
+      requirementAId: targetReq.id,
+      requirementBId: targetReq.id,
+      evidenceA: origEv,
+      evidenceB: {
+        id: createStableId('ev'),
+        sourceMessageId: 'clarification_reply_' + change.replyId,
+        quote: change.newEvidenceQuote,
+        startOffset: quoteStart,
+        endOffset: quoteStart + change.newEvidenceQuote.length,
+        confidenceLabel: 'clarification_quote',
+      },
+      status: 'open',
+    };
+    nextConflicts = [conflictEntry, ...project.conflicts];
+  }
+
+  const nextQuestions = rankAndDeduplicateQuestions(
+    project.clarificationQuestions.map((q) =>
+      q.id === change.questionId ? { ...q, status: 'applied' as const } : q
+    ),
+    updatedReqs,
+    nextConflicts
+  );
+
+  return {
+    ok: true,
+    project: {
+      ...project,
+      requirements: updatedReqs,
+      finalBrief: updatedBrief,
+      conflicts: nextConflicts,
+      clarificationQuestions: nextQuestions,
+      proposedChanges: project.proposedChanges.map((c) =>
+        c.id === changeId
+          ? {
+              ...c, status: 'accepted', resolvedAt: now, acceptedRequirementUpdatedAt: nowIso, createdConflictId,
+              priorBriefProvenance: {
+                budgetProvenance: project.finalBrief.budgetProvenance,
+                timelineProvenance: project.finalBrief.timelineProvenance,
+              },
+            }
+          : c
+      ),
+      activityLog: appendActivityEvent(
+        project,
+        'Clarification Diff Engine',
+        `Accepted diff for ${change.requirementCode} (${change.before.status} -> ${change.after.status}).`,
+        'clarifications',
+        'clarification'
+      ),
+    },
+  };
+}
+
+export function applyRejectProposedChange(project: Project, changeId: string): TransitionResult {
+  const change = project.proposedChanges.find((c) => c.id === changeId);
+  if (!change || change.status !== 'pending') {
+    return { project, ok: false, error: 'Only pending clarification diffs can be rejected.' };
+  }
+
+  const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const nextQuestions = rankAndDeduplicateQuestions(
+    project.clarificationQuestions.map((q) =>
+      q.id === change.questionId ? { ...q, status: 'open' as const } : q
+    ),
+    project.requirements,
+    project.conflicts
+  );
+
+  return {
+    ok: true,
+    project: {
+      ...project,
+      clarificationQuestions: nextQuestions,
+      proposedChanges: project.proposedChanges.map((c) =>
+        c.id === changeId ? { ...c, status: 'rejected', resolvedAt: now } : c
+      ),
+      activityLog: appendActivityEvent(
+        project,
+        'Human Reviewer',
+        `Rejected proposed clarification diff for ${change.requirementCode}.`,
+        'clarifications',
+        'clarification'
+      ),
+    },
+  };
+}
+
+export function applyUndoProposedChange(project: Project, changeId: string): TransitionResult {
+  const change = project.proposedChanges.find((c) => c.id === changeId);
+  if (!change || (change.status !== 'accepted' && change.status !== 'rejected')) {
+    return { project, ok: false, error: 'No decision to undo on this clarification diff.' };
+  }
+
+  if (change.status === 'accepted' && change.acceptedRequirementUpdatedAt) {
+    const current = project.requirements.find((r) => r.id === change.requirementId);
+    if (current?.updatedAt !== change.acceptedRequirementUpdatedAt ||
+        (change.briefFieldUpdates.budget && change.briefFieldUpdates.budget !== project.finalBrief.budget) ||
+        (change.briefFieldUpdates.timeline && change.briefFieldUpdates.timeline !== project.finalBrief.timeline)) {
+      return { project, ok: false, error: 'A later edit overlaps this decision. Review the current brief before reverting.' };
+    }
+  }
+  const revertedReqs =
+    change.status === 'accepted'
+      ? project.requirements.map((req) => {
+          if (req.id !== change.requirementId) return req;
+          const remainingEv = req.evidenceRefs.filter(
+            (ev) => ev.sourceMessageId !== 'clarification_reply_' + change.replyId
+          );
+          const nextProvenance = remainingEv.some((ev) => ev.confidenceLabel === 'exact_quote')
+            ? ('source_backed' as const)
+            : remainingEv.some((ev) => ev.confidenceLabel === 'clarification_quote')
+            ? ('clarification_backed' as const)
+            : ('synthetic_gap' as const);
+          return {
+            ...req,
+            title: change.before.title,
+            description: change.before.description,
+            status: change.before.status,
+            category: change.before.category,
+            uncertaintyReason: change.before.uncertaintyReason,
+            evidenceRefs: remainingEv,
+            provenance: nextProvenance,
+            updatedAt: change.baseRequirementUpdatedAt ?? new Date().toISOString(),
+          };
+        })
+      : project.requirements;
+
+  const restoredBrief = { ...project.finalBrief };
+  if (change.status === 'accepted') {
+    if (change.briefFieldUpdates.budget && change.previousBriefFieldValues.budget !== undefined) {
+      restoredBrief.budget = change.previousBriefFieldValues.budget;
+      if (change.priorBriefProvenance) {
+        restoredBrief.budgetProvenance = change.priorBriefProvenance.budgetProvenance;
+      } else if (/pending/i.test(restoredBrief.budget)) {
+        restoredBrief.budgetProvenance = 'synthetic_suggestion';
+      }
+    }
+    if (change.briefFieldUpdates.timeline && change.previousBriefFieldValues.timeline !== undefined) {
+      restoredBrief.timeline = change.previousBriefFieldValues.timeline;
+      if (change.priorBriefProvenance) {
+        restoredBrief.timelineProvenance = change.priorBriefProvenance.timelineProvenance;
+      } else if (/pending/i.test(restoredBrief.timeline)) {
+        restoredBrief.timelineProvenance = 'synthetic_suggestion';
+      }
+    }
+    if (change.briefFieldUpdates.outOfScope) {
+      const addedIds = new Set(change.briefFieldUpdates.outOfScope.map(item => item.id));
+      restoredBrief.outOfScope = restoredBrief.outOfScope.filter(item => !addedIds.has(item.id));
+    }
+  }
+
+  const nextConflicts =
+    change.status === 'accepted' && change.createdConflictId
+      ? project.conflicts.filter((c) => c.id !== change.createdConflictId)
+      : project.conflicts;
+
+  const nextQuestions = rankAndDeduplicateQuestions(
+    project.clarificationQuestions.map((q) =>
+      q.id === change.questionId ? { ...q, status: 'answered' as const } : q
+    ),
+    revertedReqs,
+    nextConflicts
+  );
+
+  return {
+    ok: true,
+    project: {
+      ...project,
+      requirements: revertedReqs,
+      finalBrief: restoredBrief,
+      conflicts: nextConflicts,
+      clarificationQuestions: nextQuestions,
+      proposedChanges: project.proposedChanges.map((c) =>
+        c.id === changeId
+          ? { ...c, status: 'pending', resolvedAt: undefined, createdConflictId: undefined }
+          : c
+      ),
+      activityLog: appendActivityEvent(
+        project,
+        'Human Reviewer',
+        `Undid diff decision on ${change.requirementCode}; restored prior state.`,
+        'clarifications',
+        'clarification'
+      ),
+    },
+  };
+}
+
+export function applyResolveConflict(
+  project: Project,
+  conflictId: string,
+  choice: 'keep_a' | 'keep_b' | 'custom',
+  resolutionNote: string
+): TransitionResult {
+  const conflict = project.conflicts.find((c) => c.id === conflictId);
+  if (!conflict || conflict.status === 'resolved') {
+    return { project, ok: false, error: 'Conflict not found or already resolved.' };
+  }
+
+  const reqA = project.requirements.find((r) => r.id === conflict.requirementAId);
+  const reqB = project.requirements.find((r) => r.id === conflict.requirementBId);
+  const nowIso = new Date().toISOString();
+
+  const updatedReqs = project.requirements.map((r) => {
+    if (choice === 'keep_a') {
+      if (r.id === conflict.requirementAId) {
+        return {
+          ...r,
+          status: r.evidenceRefs.length > 0 ? ('confirmed' as const) : r.status,
+          uncertaintyReason: undefined,
+          updatedAt: nowIso,
+        };
+      }
+      if (r.id === conflict.requirementBId) {
+        return {
+          ...r,
+          status: 'unclear' as const,
+          uncertaintyReason: `Superseded in ${conflict.code}: ${resolutionNote}`,
+          updatedAt: nowIso,
+        };
+      }
+    }
+    if (choice === 'keep_b') {
+      if (r.id === conflict.requirementBId) {
+        return {
+          ...r,
+          status: r.evidenceRefs.length > 0 ? ('confirmed' as const) : r.status,
+          uncertaintyReason: undefined,
+          updatedAt: nowIso,
+        };
+      }
+      if (r.id === conflict.requirementAId) {
+        return {
+          ...r,
+          status: 'unclear' as const,
+          uncertaintyReason: `Superseded in ${conflict.code}: ${resolutionNote}`,
+          updatedAt: nowIso,
+        };
+      }
+    }
+    return r;
+  });
+
+  const nextConflicts = project.conflicts.map((c) =>
+    c.id === conflictId
+      ? {
+          ...c,
+          status: 'resolved' as const,
+          resolutionChoice: choice,
+          resolutionNote,
+          previousReqAStatus: reqA?.status,
+          previousReqBStatus: reqB?.status,
+          previousReqAUncertainty: reqA?.uncertaintyReason,
+          previousReqBUncertainty: reqB?.uncertaintyReason,
+        }
+      : c
+  );
+
+  const nextQuestions = rankAndDeduplicateQuestions(
+    project.clarificationQuestions,
+    updatedReqs,
+    nextConflicts
+  );
+
+  return {
+    ok: true,
+    project: {
+      ...project,
+      requirements: updatedReqs,
+      conflicts: nextConflicts,
+      clarificationQuestions: nextQuestions,
+      activityLog: appendActivityEvent(
+        project,
+        'Conflict Resolution',
+        `Resolved ${conflict.code} (${
+          choice === 'keep_a'
+            ? 'Kept Option A'
+            : choice === 'keep_b'
+            ? 'Kept Option B'
+            : 'Custom compromise'
+        }).`,
+        'risk-monitor',
+        'conflict'
+      ),
+    },
+  };
+}
+
+export function applyReopenConflict(project: Project, conflictId: string): TransitionResult {
+  const conflict = project.conflicts.find((c) => c.id === conflictId);
+  if (!conflict || conflict.status !== 'resolved') {
+    return { project, ok: false, error: 'Conflict is not currently resolved.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const updatedReqs = project.requirements.map((r) => {
+    if (r.id === conflict.requirementAId && conflict.previousReqAStatus) {
+      return {
+        ...r,
+        status: conflict.previousReqAStatus,
+        uncertaintyReason: conflict.previousReqAUncertainty,
+        updatedAt: nowIso,
+      };
+    }
+    if (r.id === conflict.requirementBId && conflict.previousReqBStatus) {
+      return {
+        ...r,
+        status: conflict.previousReqBStatus,
+        uncertaintyReason: conflict.previousReqBUncertainty,
+        updatedAt: nowIso,
+      };
+    }
+    return r;
+  });
+
+  const nextConflicts = project.conflicts.map((c) =>
+    c.id === conflictId
+      ? {
+          ...c,
+          status: 'open' as const,
+          resolutionChoice: undefined,
+          resolutionNote: undefined,
+        }
+      : c
+  );
+
+  const nextQuestions = rankAndDeduplicateQuestions(
+    project.clarificationQuestions,
+    updatedReqs,
+    nextConflicts
+  );
+
+  return {
+    ok: true,
+    project: {
+      ...project,
+      requirements: updatedReqs,
+      conflicts: nextConflicts,
+      clarificationQuestions: nextQuestions,
+      activityLog: appendActivityEvent(
+        project,
+        'Conflict Resolution',
+        `Re-opened ${conflict.code} for further review.`,
+        'risk-monitor',
+        'conflict'
+      ),
+    },
+  };
+}
+
+export function applyLockScopeBaseline(project: Project, summary?: string): Project {
+  const confirmedIds = project.requirements
+    .filter((r) => r.status === 'confirmed' && r.evidenceRefs.length > 0)
+    .map((r) => r.id);
+  const versionNum = project.approvedBaseline
+    ? `v1.${Number(project.approvedBaseline.version.split('.')[1]?.replace(/\D/g, '') || 0) + 1}`
+    : 'v1.0';
+  const baseline: ApprovedScopeBaseline = {
+    id: createStableId('base'),
+    projectId: project.id,
+    version: versionNum,
+    lockedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    approvedBy: 'Product Lead (Human Approval)',
+    approvedRequirementIds: confirmedIds,
+    baselineBudget: project.finalBrief.budget,
+    baselineTimeline: project.finalBrief.timeline,
+    summary:
+      summary?.trim() ||
+      `Locked ${confirmedIds.length} verified confirmed requirements into ${versionNum} baseline.`,
+  };
+
+  return {
+    ...project,
+    approvedBaseline: baseline,
+    activityLog: appendActivityEvent(
+      project,
+      'Baseline Control',
+      `Locked Approved Scope Baseline ${versionNum} (${confirmedIds.length} confirmed items).`,
+      'risk-monitor',
+      'scope'
+    ),
+  };
+}
+
+export function applyDecideScopeChange(
+  project: Project,
+  scopeChangeId: string,
+  decision: ScopeChangeDecision,
+  note?: string
+): TransitionResult {
+  const target = project.scopeChanges.find((s) => s.id === scopeChangeId);
+  if (!target || target.decision !== 'pending') {
+    return { project, ok: false, error: 'Scope change is missing or already decided.' };
+  }
+
+  let nextReqs = project.requirements;
+  let createdReqId = target.createdRequirementId;
+  let nextBrief = project.finalBrief;
+
+  if (decision === 'approved' && !createdReqId) {
+    createdReqId = createStableId('req');
+    const code = `REQ-${String(project.requirements.length + 1).padStart(2, '0')}`;
+    nextReqs = [
+      ...project.requirements,
+      {
+        id: createdReqId,
+        projectId: project.id,
+        code,
+        title: target.title,
+        description: target.description,
+        category: 'Approved Scope Change',
+        status: 'confirmed',
+        provenance: 'clarification_backed',
+        evidenceRefs: [
+          {
+            id: createStableId('ev'),
+            sourceMessageId: 'scope_change_' + target.id,
+            quote: target.sourceQuote,
+            startOffset: 0,
+            endOffset: target.sourceQuote.length,
+            confidenceLabel: 'clarification_quote',
+          },
+        ],
+        updatedAt: new Date().toISOString(),
+      },
+    ];
+    nextBrief = {
+      ...nextBrief,
+      inScope: [
+        ...nextBrief.inScope,
+        {
+          id: `sc_in_${target.id}`,
+          text: `${target.title} (Approved via ${target.code})`,
+          provenance: 'source_backed',
+        },
+      ],
+    };
+  } else if (decision === 'deferred') {
+    nextBrief = {
+      ...nextBrief,
+      outOfScope: [
+        ...nextBrief.outOfScope,
+        {
+          id: `sc_out_${target.id}`,
+          text: `Deferred to Phase 2 (${target.code}): ${target.title}`,
+          provenance: 'source_backed',
+        },
+      ],
+    };
+  }
+
+  return {
+    ok: true,
+    project: {
+      ...project,
+      requirements: nextReqs,
+      finalBrief: nextBrief,
+      scopeChanges: project.scopeChanges.map((s) =>
+        s.id === scopeChangeId
+          ? { ...s, decision, decisionNote: note, createdRequirementId: createdReqId }
+          : s
+      ),
+      activityLog: appendActivityEvent(
+        project,
+        'Human Scope Review',
+        `Marked ${target.code} as ${decision.toUpperCase()}.`,
+        'risk-monitor',
+        'scope'
+      ),
+    },
+  };
+}
+
+export function applyUndoScopeChangeDecision(
+  project: Project,
+  scopeChangeId: string
+): TransitionResult {
+  const target = project.scopeChanges.find((s) => s.id === scopeChangeId);
+  if (!target || target.decision === 'pending') {
+    return { project, ok: false, error: 'No scope decision to revert.' };
+  }
+
+  const filteredReqs = target.createdRequirementId
+    ? project.requirements.filter((r) => r.id !== target.createdRequirementId)
+    : project.requirements;
+
+  const filteredBrief: FinalBriefDocument = {
+    ...project.finalBrief,
+    inScope: project.finalBrief.inScope.filter(
+      (item) =>
+        item.id !== `sc_in_${target.id}` && !item.text.includes(`(Approved via ${target.code})`)
+    ),
+    outOfScope: project.finalBrief.outOfScope.filter(
+      (item) =>
+        item.id !== `sc_out_${target.id}` && !item.text.includes(`Deferred to Phase 2 (${target.code}):`)
+    ),
+  };
+
+  return {
+    ok: true,
+    project: {
+      ...project,
+      requirements: filteredReqs,
+      finalBrief: filteredBrief,
+      scopeChanges: project.scopeChanges.map((s) =>
+        s.id === scopeChangeId
+          ? { ...s, decision: 'pending', decisionNote: undefined, createdRequirementId: undefined }
+          : s
+      ),
+      activityLog: appendActivityEvent(
+        project,
+        'Human Scope Review',
+        `Reverted decision on ${target.code} back to Pending Review.`,
+        'risk-monitor',
+        'scope'
+      ),
+    },
+  };
+}
+
+export function applyRemoveAcceptanceCriterion(project: Project, criterionId: string): Project {
+  const target = project.acceptanceCriteria.find((ac) => ac.id === criterionId);
+  if (!target) return project;
+  return {
+    ...project,
+    acceptanceCriteria: project.acceptanceCriteria.filter((ac) => ac.id !== criterionId),
+    activityLog: appendActivityEvent(
+      project,
+      'Acceptance Reviewer',
+      `Removed acceptance criterion ${target.code}.`,
+      'final-brief',
+      'brief'
+    ),
+  };
+}

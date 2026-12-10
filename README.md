@@ -1,0 +1,66 @@
+# BriefReady AI
+
+BriefReady AI turns a vague client request into a reviewable project brief. It helps freelancers, agencies, product managers and engineering teams distinguish what the client actually said from assumptions, open questions and suggested scope.
+
+**Restricted deterministic demonstration: GO. Full genuine AI production release: NO-GO.** The public demonstration runs without an API key. Its custom analyses use rules, and its three curated scenarios are labeled synthetic.
+
+## Try the judge workflow
+
+1. Open **Demo Workspace** and load a synthetic scenario, or choose **New Project** and enter a nonconfidential sample request.
+2. Inspect a requirement's source quote. Answer a ranked question and review the proposed change before accepting it.
+3. Resolve conflicting requirements, inspect the readiness score and lock the agreed baseline. Submit a follow-up to check its scope impact.
+4. Review and approve draft acceptance criteria, then copy or download the brief as Markdown or plain text. Export before refreshing because project edits are held in browser memory.
+
+## Seven innovations
+
+| Capability | What the reviewer can verify |
+| --- | --- |
+| Click-to-source evidence | Inspect the quoted text and its offsets in the source. |
+| Ranked clarification questions | See which missing details and unresolved conflicts deserve attention first. |
+| Clarification diffs | Compare before and after, approve or reject a targeted change, and undo a decision. |
+| Scope readiness | Inspect the score breakdown, including unresolved blockers and human approval. |
+| Conflict detection | Review incompatible commitments involving dates, budgets, exclusions and technical constraints. |
+| Baseline-aware scope checks | Compare a follow-up request with approved requirements before accepting, deferring or rejecting it. |
+| Smart acceptance criteria | Review requirement-linked Given/When/Then drafts before marking them approved. |
+
+## Architecture and stack
+
+The React and TypeScript frontend uses Vite and Tailwind CSS. The browser holds the active project and calls a Node.js/Express API. Zod validates request and response structures. Server-side orchestration selects the deterministic engine or, in a separately configured live environment, the Google GenAI SDK. The restricted profile disables that provider. Express serves the production frontend and handles SPA routes.
+
+| Location | Responsibility |
+| --- | --- |
+| src/pages, src/components, src/context | Seven application pages, shared interface and project state |
+| src/data, src/utils | Synthetic scenarios, scoring, review transitions and exports |
+| server, server.ts | API routes, evidence verification, inference controls and server startup |
+| tests | Regression tests, local browser checks and separately guarded live verification |
+
+## Install and run the restricted demonstration
+
+Use Node.js **22.19.0** and Bun **1.4.5**. From the repository root in PowerShell:
+
+```powershell
+bun install --frozen-lockfile
+$env:BRIEFREADY_DEMO_ONLY = 'true'
+$env:GEMINI_DAILY_REQUEST_LIMIT = '0'
+npm.cmd run build
+$env:NODE_ENV = 'production'
+npm.cmd start
+```
+
+Open http://localhost:3000. In another terminal, run `Invoke-RestMethod http://localhost:3000/api/health`. Expect `demoOnly=true`, `geminiConfigured=false` and zero request allowance. The optional .env.example contains safe demo defaults. The restricted Render blueprint pins the runtimes and uses the same frozen install and production entry point.
+
+## Security, privacy and limitations
+
+The server ignores Gemini credentials in the restricted profile. Explicit live requests are rejected on all four analysis endpoints. Use synthetic or nonconfidential inputs for a public demonstration. Deterministic extraction covers supported patterns and can miss nuanced language. Human reviewers decide which requirements, scope changes and criteria to approve.
+
+The genuine Gemini integration is retained. Project analysis and scope detection previously succeeded with Gemini 4 Hydrogen. Clarification and acceptance criteria received provider HTTP 503. A separate Gemini 3.8 Flash laptop check received HTTP 503 on project analysis and stopped. Full live verification remains incomplete. In-memory request counters reset on restart and cannot guarantee a financial spending limit.
+
+## Verification and audit records
+
+Run `npm.cmd test`, `npm.cmd run lint` and `npm.cmd run build`. The restricted release passed **51/51 automated tests**, including the 17-step judge workflow, TypeScript validation and the Vite 8.4.1 production build. The latest dependency audit reported zero known vulnerabilities. The prior browser audit covered 42 Edge page checks. A fresh restricted-release browser rerun was blocked, and no hosted Render instance has been verified.
+
+See [architecture](ARCHITECTURE.md), [security audit](SECURITY_AUDIT.md), [innovation verification](INNOVATION_VERIFICATION.md), [test scenarios](TEST_SCENARIOS.md), [Phase 6–7 audit](PHASE6_7_AUDIT_REPORT.md) and [deployment readiness](DEPLOYMENT_READINESS.md).
+
+**Developer:** B P Kalpak  
+**Institution:** Alliance University  
+**Additional project expenditure:** ₹0

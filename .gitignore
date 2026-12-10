@@ -1,0 +1,33 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+
+# Local credentials and developer configuration
+.npmrc
+.netrc
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+service-account*.json
+
+# Temporary files and local tooling
+*.tmp
+*.bak
+*.swp
+~$*
+.cache/
+.tmp/
+temp/
+tmp/
+.vscode/
+.idea/
+Thumbs.db

@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: briefready-ai
+    runtime: node
+    plan: free
+    autoDeploy: false
+    buildCommand: NODE_ENV=development bun install --frozen-lockfile && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: BRIEFREADY_DEMO_ONLY
+        value: "true"
+      - key: BUN_VERSION
+        value: 1.4.5
+      - key: NODE_VERSION
+        value: 22.19.0
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
+      - key: GEMINI_DAILY_REQUEST_LIMIT
+        value: "0"

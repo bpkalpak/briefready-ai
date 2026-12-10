@@ -1,0 +1,6 @@
+{
+  "name": "BriefReady AI",
+  "description": "Evidence-backed client requirement analysis, clarification diff engine, scope conflict detection, and structured project brief workspace.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
