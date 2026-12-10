@@ -43,11 +43,27 @@ browserChecks: try {
   await new Promise((ok,no)=>{ws.onopen=ok;ws.onerror=no;});
   let id=0;
   const pending=new Map(),errors=[];
-  ws.onmessage=({data})=>{const m=JSON.parse(data);if(m.id){pending.get(m.id)?.(m);pending.delete(m.id);}
+  ws.onmessage=({data})=>{const m=JSON.parse(data);if(m.id){pending.get(m.id)?.resolve(m);}
     if(m.method==='Runtime.exceptionThrown'||(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')) errors.push(m.method);};
+  ws.addEventListener('close', () => {
+    for (const request of pending.values()) request.reject(Error('Browser debugger closed'));
+    pending.clear();
+  });
   async function call(method,params={}){
-    const n=++id;const result=new Promise(ok=>pending.set(n,ok));ws.send(JSON.stringify({id:n,method,params}));
-    const m=await result;if(m.error)throw Error(m.error.message);return m.result;
+    const n=++id;
+    let timer;
+    try {
+      const m = await new Promise((resolve, reject) => {
+        pending.set(n, {resolve, reject});
+        timer = setTimeout(() => reject(Error('Debugger command timed out: ' + method)), 30000);
+        ws.send(JSON.stringify({id:n,method,params}));
+      });
+      if (m.error) throw Error(m.error.message);
+      return m.result;
+    } finally {
+      clearTimeout(timer);
+      pending.delete(n);
+    }
   }
   async function js(expression){const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true,userGesture:true});
     if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
@@ -167,6 +183,33 @@ browserChecks: try {
   await nav(1);await btn('Night School Canteen');await nav(5);
   await wait(()=>js('document.body.textContent.includes('+q(marker)+')'));
   console.log('Delayed scope response stayed with its originating project');
+  if (demo) {
+    await nav(7);await btn('01. Click-to-Source Evidence');
+    await wait(()=>js("document.body.textContent.includes('Students must pre-order dinner')"));
+    await nav(7);await btn('Load Scenario');
+    for (const [route, page, submit] of [
+      ['/api/clarifications/diff',4,async()=>{await fill('[aria-label="Client reply text"]','The synthetic budget is INR 42000.');await click('form button[type=submit]');}],
+      ['/api/scope/detect-creep',5,async()=>{await fill('input[placeholder^="Paste a follow-up"]','Add a synthetic satellite service to the bakery.');await click('form button[type=submit]');}],
+      ['/api/brief/acceptance-criteria',6,async()=>btn('Generate Smart Criteria')],
+    ]) {
+      await nav(page);
+      let paused;
+      ws.onmessage=event=>{
+        const packet=JSON.parse(event.data);
+        if(packet.method==='Fetch.requestPaused') paused=packet.params.requestId;
+        else normalHandler(event);
+      };
+      await call('Fetch.enable',{patterns:[{urlPattern:'*'+route,requestStage:'Response'}]});
+      await submit();await wait(()=>paused);
+      await nav(7);await btn('Reset & Open Scenario');await nav(page);
+      const fresh=await js('document.querySelector("main").innerText');
+      await call('Fetch.continueResponse',{requestId:paused});
+      await call('Fetch.disable');ws.onmessage=normalHandler;
+      await delay(500);
+      assert.equal(await js('document.querySelector("main").innerText'),fresh,route);
+    }
+    console.log('Quick map preserved project and three pending responses left reset fixtures untouched');
+  }
   assert.deepEqual(errors,[]);console.log('No uncaught exceptions or console.error calls');assert.equal(layouts.filter(x=>x.overflow>1).length,0);
 } finally {
   if(ws?.readyState===WebSocket.OPEN) ws.send(JSON.stringify({id:999999,method:'Browser.close'}));

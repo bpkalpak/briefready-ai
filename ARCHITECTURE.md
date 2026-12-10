@@ -1,5 +1,11 @@
 # BriefReady AI — System Architecture (Phases 1–5)
 
+## Phase 8A.2 release checkpoint
+
+Each API request now owns a cancellation signal shared with the provider. The intake and clarification endpoints accept JSON up to 64 KiB. Scope and criteria accept bounded bulk JSON up to 3 MiB. Locks store approved descriptions as value snapshots. Instance generations distinguish fixture resets from ordinary edits. Shared budget and timeline fields remember their latest decision owner.
+
+[Independent findings register and verification](./CODERABBIT_REVIEW_REPORT.md)
+
 ## Restricted public demonstration review - 10 December 2026
 
 **Restricted deterministic demonstration: GO. Full genuine AI production release: NO-GO.**
@@ -66,11 +72,11 @@ The live verification runner starts the real Express routes on an ephemeral loop
 │  ├─ Scoring & Ranking Utils (scoring.ts, clarificationRanking.ts)          │
 │  └─ briefApiService.ts (Same-origin /api/* fetch + Zod payload validation) │
 └───────────────────────────────┬────────────────────────────────────────────┘
-                                │ HTTPS / Same-Origin JSON (max 64 KB)
+                                │ HTTPS / Same-Origin JSON (route limits below)
                                 ▼
 ┌────────────────────────────────────────────────────────────────────────────┐
 │ Node.js + Express Backend (server.ts -> server/app.ts)                     │
-│  ├─ Security Middleware: Security headers, 25s timeout, 64 KB limit        │
+│  ├─ Security Middleware: Security headers, 25s deadline, bounded JSON        │
 │  ├─ SlidingWindowRateLimiter (30 req / 60s per IP)                         │
 │  ├─ GlobalRequestCapTracker (atomic tryReserve() pre-call counter)         │
 │  ├─ Request Zod Schemas (server/schemas.ts)                                │

@@ -28,7 +28,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     ...options.config,
   };
 
-  const geminiProvider = options.geminiProvider ?? createLiveGeminiProvider(config);
+  config.demoOnly = baseConfig.demoOnly || config.demoOnly;
+  if (config.demoOnly) {
+    config.geminiApiKey = undefined;
+    config.dailyGeminiRequestLimit = 0;
+  }
+  const geminiProvider = (!config.demoOnly && options.geminiProvider) || createLiveGeminiProvider(config);
   const requestCap = new GlobalRequestCapTracker(config.dailyGeminiRequestLimit);
   const rateLimiter = new SlidingWindowRateLimiter(
     config.rateLimitWindowMs,
@@ -42,7 +47,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
 
   app.use('/api', applySecurityHeaders);
   app.use('/api', createTimeoutMiddleware(config.requestTimeoutMs));
-  app.use('/api', express.json({ limit: '64kb' }));
+  const standardBody = express.json({ limit: '64kb' });
+  const requirementBody = express.json({ limit: '3mb' });
+  app.use('/api', (req, res, next) => {
+    const bulk = ['/scope/detect-creep', '/brief/acceptance-criteria'].includes(req.path);
+    (bulk ? requirementBody : standardBody)(req, res, next);
+  });
 
   // Privacy-preserving request metadata logger (never logs req.body, client text, or API keys)
   if (!options.disableRequestLogs) {
@@ -58,6 +68,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
 
   // Rate limiting for mutating AI analysis routes (in-memory sliding window)
   const enforceRateLimit = (req: Request, res: Response, next: NextFunction): void => {
+    if (res.locals.signal.aborted) return;
     const clientIp = req.ip || 'unknown';
     const decision = rateLimiter.check(clientIp);
     res.setHeader('X-RateLimit-Remaining', String(decision.remaining));
@@ -101,8 +112,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         return;
       }
 
-      const result = await orchestrator.analyzeProject(parsed.data);
-      res.json(result);
+      const result = await orchestrator.analyzeProject(parsed.data, res.locals.signal);
+      if (!res.locals.signal.aborted) res.json(result);
     } catch (err) {
       next(err);
     }
@@ -122,8 +133,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         return;
       }
 
-      const result = await orchestrator.generateClarificationDiff(parsed.data);
-      res.json(result);
+      const result = await orchestrator.generateClarificationDiff(parsed.data, res.locals.signal);
+      if (!res.locals.signal.aborted) res.json(result);
     } catch (err) {
       next(err);
     }
@@ -143,8 +154,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         return;
       }
 
-      const result = await orchestrator.detectScopeCreep(parsed.data);
-      res.json(result);
+      const result = await orchestrator.detectScopeCreep(parsed.data, res.locals.signal);
+      if (!res.locals.signal.aborted) res.json(result);
     } catch (err) {
       next(err);
     }
@@ -168,8 +179,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           return;
         }
 
-        const result = await orchestrator.generateAcceptanceCriteria(parsed.data);
-        res.json(result);
+        const result = await orchestrator.generateAcceptanceCriteria(parsed.data, res.locals.signal);
+        if (!res.locals.signal.aborted) res.json(result);
       } catch (err) {
         next(err);
       }
@@ -189,7 +200,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
 
   // Structured API error handler (never leaks raw client text or stack traces)
   app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    if (res.headersSent) return;
+    if (res.headersSent || res.destroyed) return;
 
     if (err instanceof GeminiGatewayError) {
       res.status(err.httpStatus).json({
@@ -207,7 +218,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       res.status(413).json({
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Request payload exceeds the maximum allowed size (64 KB).',
+          message: 'Request payload exceeds the maximum allowed size for this endpoint.',
           retryable: false,
         },
       });

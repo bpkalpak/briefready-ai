@@ -21,14 +21,15 @@ export interface TextSpan {
 export function validateAndLocateQuote(
   sourceText: string,
   candidateQuote: string | null | undefined,
-  usedSpans: TextSpan[] = []
+  usedSpans: TextSpan[] = [],
+  allowShortExact = false
 ): ValidatedEvidenceSpan {
   if (!sourceText || !candidateQuote) {
     return { valid: false, startOffset: 0, endOffset: 0, matchedQuote: '', matchType: 'none' };
   }
 
   const trimmed = candidateQuote.trim().replace(/^["“'«]+|["”'»]+$/g, '').trim();
-  if (trimmed.length < 6) {
+  if (!trimmed || (!allowShortExact && trimmed.length < 6)) {
     return { valid: false, startOffset: 0, endOffset: 0, matchedQuote: '', matchType: 'none' };
   }
 
@@ -61,6 +62,10 @@ export function validateAndLocateQuote(
       matchedQuote: sourceText.slice(firstDirectIdx, firstDirectIdx + trimmed.length),
       matchType: 'exact',
     };
+  }
+
+  if (trimmed.length < 6) {
+    return { valid: false, startOffset: 0, endOffset: 0, matchedQuote: '', matchType: 'none' };
   }
 
   // 2. Case-insensitive exact slice match (replaces quote with exact original substring)

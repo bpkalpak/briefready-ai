@@ -11,7 +11,7 @@ function fixtureOutput(route, data) {
   const description = 'Students must reserve a study room online.';
   switch (route) {
     case '/api/projects/analyze':
-      return {requirements:[{title:'Study room',description,category:'Booking',status:'confirmed',evidenceQuote:description}],
+      return {requirements:[{title:description,description,category:'Booking',status:'confirmed',evidenceQuote:description}],
         clarificationQuestions:[],conflicts:[],scopeChanges:[],acceptanceCriteria:[],
         briefSummary:{overview:description,objectives:[],deliverables:[],dependencies:[]}};
     case '/api/clarifications/diff':

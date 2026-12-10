@@ -421,7 +421,9 @@ export function analyzeProjectDeterministic(
     code: `Q-${String(idx + 1).padStart(2, '0')}`,
   }));
 
-  const confirmedReqs = requirements.filter((r) => r.status === 'confirmed');
+  const excluded = requirements.filter(r =>
+    /^(?:(?:please |we )?(?:do not|don't|must not)\s+(?:build|include|implement|add|support|provide)|exclude\b|out of scope\b)|\bis (?:excluded|out of scope)\b/i.test(r.description.trim()));
+  const confirmedReqs = requirements.filter(r => r.status === 'confirmed' && !excluded.includes(r));
   const seenCriteriaFingerprints = new Set<string>();
   const acceptanceCriteria: AcceptanceCriterion[] = [];
   requirements
@@ -499,6 +501,9 @@ export function analyzeProjectDeterministic(
         sourceEvidenceCode: req.code,
       })),
       outOfScope: [
+        ...excluded.map(r => ({
+          id: createServerId('out'), text: r.description, provenance: 'source_backed' as const, sourceEvidenceCode: r.code,
+        })),
         {
           id: createServerId('out'),
           text: 'Unconfirmed add-ons or Phase 2 enhancements pending clarification sign-off',
@@ -648,8 +653,14 @@ export function detectScopeCreepDeterministic(
   let bestReq: (typeof input.existingRequirements)[number] | null = null;
   let bestSimilarity = 0;
 
-  for (const req of input.existingRequirements) {
+  let exactMatch = false;
+  for (const req of input.approvedBaseline?.approvedRequirements ?? input.existingRequirements) {
     if (input.approvedBaseline && !input.approvedBaseline.approvedRequirementIds.includes(req.id)) continue;
+    if ([req.description, req.title].some(text => text.trim().toLowerCase() === trimmed.toLowerCase())) {
+      bestReq = req;
+      exactMatch = true;
+      break;
+    }
     const reqConcepts = canonicalConceptSet(`${req.title} ${req.description}`);
     const sim = jaccardTokenSimilarity(followUpConcepts, reqConcepts);
     // Also count overlap ratio relative to followUpConcepts
@@ -675,8 +686,8 @@ export function detectScopeCreepDeterministic(
     );
 
   // Equivalent paraphrase of an existing requirement without introducing net-new high-risk expansion
-  if (bestReq && bestSimilarity >= 0.45 && !isHighRiskKeyword) {
-    if (isModificationVerb && bestSimilarity < 0.72) {
+  if (bestReq && (exactMatch || (bestSimilarity >= 0.45 && !isHighRiskKeyword))) {
+    if (!exactMatch && isModificationVerb && bestSimilarity < 0.72) {
       return {
         id: createServerId('sc'),
         projectId: input.projectId,

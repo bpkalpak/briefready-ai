@@ -1,5 +1,12 @@
 # BriefReady AI
 
+## Phase 8A.2 release checkpoint
+
+The restricted deterministic demonstration passed the corrected 61-test suite, TypeScript, the Vite 8.4.1 production build and the focused Edge judge workflow. All seven innovations work offline. The full genuine Gemini release remains NO-GO after the historical provider failures. The development and review budget remains ₹0.
+
+[Independent findings register and verification](./CODERABBIT_REVIEW_REPORT.md)
+
+
 BriefReady AI turns a vague client request into a reviewable project brief. It helps freelancers, agencies, product managers and engineering teams distinguish what the client actually said from assumptions, open questions and suggested scope.
 
 **Restricted deterministic demonstration: GO. Full genuine AI production release: NO-GO.** The public demonstration runs without an API key. Its custom analyses use rules, and its three curated scenarios are labeled synthetic.
@@ -57,7 +64,7 @@ The genuine Gemini integration is retained. Project analysis and scope detection
 
 ## Verification and audit records
 
-Run `npm.cmd test`, `npm.cmd run lint` and `npm.cmd run build`. The restricted release passed **51/51 automated tests**, including the 17-step judge workflow, TypeScript validation and the Vite 8.4.1 production build. The latest dependency audit reported zero known vulnerabilities. The prior browser audit covered 42 Edge page checks. A fresh restricted-release browser rerun was blocked, and no hosted Render instance has been verified.
+Run `npm.cmd test`, `npm.cmd run lint` and `npm.cmd run build`. The previous restricted release passed **51/51 automated tests**, including the 17-step judge workflow, TypeScript validation and the Vite 8.4.1 production build. The latest dependency audit reported zero known vulnerabilities. The prior browser audit covered 42 Edge page checks. The earlier restricted-release browser rerun was blocked before Phase 8A.2, and no hosted Render instance has been verified.
 
 See [architecture](ARCHITECTURE.md), [security audit](SECURITY_AUDIT.md), [innovation verification](INNOVATION_VERIFICATION.md), [test scenarios](TEST_SCENARIOS.md), [Phase 6–7 audit](PHASE6_7_AUDIT_REPORT.md) and [deployment readiness](DEPLOYMENT_READINESS.md).
 

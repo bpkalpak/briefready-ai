@@ -125,7 +125,8 @@ export class BriefOrchestrator {
   }
 
   async analyzeProject(
-    input: z.infer<typeof AnalyzeProjectRequestSchema>
+    input: z.infer<typeof AnalyzeProjectRequestSchema>,
+    abortSignal?: AbortSignal
   ): Promise<{ project: Project; meta: OrchestrationMeta }> {
     if (input.simulateFailure) {
       throw new GeminiGatewayError(
@@ -136,6 +137,7 @@ export class BriefOrchestrator {
       );
     }
 
+    if (abortSignal?.aborted) throw new GeminiGatewayError('REQUEST_TIMEOUT', 'Request cancelled.', 504, false);
     if (!this.resolveExecutionAndReserve(input.mode)) {
       const project = analyzeProjectDeterministic(input);
       return {
@@ -148,12 +150,13 @@ export class BriefOrchestrator {
       };
     }
 
-    const safeProjectName = sanitizeUntrustedText(input.projectName);
-    const safeClientName = sanitizeUntrustedText(input.clientName);
-    const safeDomain = sanitizeUntrustedText(input.domainTag);
+    const safeProjectName = wrapUntrustedBlock('PROJECT_NAME', input.projectName).wrapped;
+    const safeClientName = wrapUntrustedBlock('CLIENT_NAME', input.clientName).wrapped;
+    const safeDomain = wrapUntrustedBlock('DOMAIN', input.domainTag).wrapped;
     const requestBlock = wrapUntrustedBlock('CLIENT_REQUEST', input.requestText);
 
     const rawOutput = await this.gemini.generateStructuredJson({
+      abortSignal,
       systemInstruction: HARDENED_SYSTEM_PREAMBLE,
       userPrompt: `Analyze the following untrusted client project intake wrapped in ${requestBlock.boundaryId}.
 Extract structured requirements, non-duplicate ranked clarification questions covering scope/budget/delivery/ownership/dependencies/acceptance blockers, conflicts across budget/dates/features/tech/ownership/deliverables/function, potential scope add-ons, brief summary, and draft Given/When/Then acceptance criteria.
@@ -164,7 +167,7 @@ Domain: ${safeDomain}
 ${requestBlock.wrapped}
 
 Strict rules:
-1. status must be one of "confirmed", "unclear", or "missing".
+1. For confirmed items, copy a complete supported source statement into title, description and evidenceQuote. Leave paraphrases for human review. The status must be one of "confirmed", "unclear", or "missing".
 2. For every "confirmed" or "unclear" requirement, evidenceQuote MUST be an exact verbatim substring from the untrusted block above.
 3. For "missing" items, evidenceQuote must be null.
 4. Do NOT invent budgets, deadlines, technologies, numerical cost estimates, or day/week estimates. If timeline or budget is not explicitly stated, set timelineMentioned / budgetMentioned to null.`,
@@ -230,6 +233,11 @@ Strict rules:
           ]
         : [];
 
+      const normalize = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+      const quote = normalize(validated.matchedQuote);
+      const wholeStatement = originalText.split(/(?<=[.!?])\s+|\n+/).some(line => normalize(line) === quote);
+      const supported = wholeStatement && quote === normalize(item.description) && quote === normalize(item.title);
+      const needsReview = item.status === 'confirmed' && !supported;
       return {
         id: reqId,
         projectId,
@@ -237,11 +245,11 @@ Strict rules:
         title: item.title,
         description: item.description,
         category: item.category,
-        status: item.status,
-        provenance: item.status === 'missing' ? 'synthetic_gap' : 'source_backed',
+        status: needsReview ? 'unclear' : item.status,
+        provenance: needsReview ? 'manual_unverified' : item.status === 'missing' ? 'synthetic_gap' : 'source_backed',
         evidenceRefs,
         uncertaintyReason:
-          item.status === 'confirmed'
+          needsReview ? 'Review the proposed wording against the cited source.' : item.status === 'confirmed'
             ? undefined
             : item.uncertaintyReason ?? 'Requires clarification prior to final sign-off.',
         updatedAt: nowIso,
@@ -453,14 +461,19 @@ Strict rules:
   }
 
   async generateClarificationDiff(
-    input: z.infer<typeof ClarificationDiffRequestSchema>
+    input: z.infer<typeof ClarificationDiffRequestSchema>,
+    abortSignal?: AbortSignal
   ): Promise<{
     proposedChange: ProposedChange;
     reply: ClarificationReply;
     meta: OrchestrationMeta;
   }> {
+    if (abortSignal?.aborted) throw new GeminiGatewayError('REQUEST_TIMEOUT', 'Request cancelled.', 504, false);
     if (!this.resolveExecutionAndReserve(input.mode)) {
       const res = generateClarificationDiffDeterministic(input);
+      if (res.proposedChange.after.description.length > 10000) {
+        throw new GeminiGatewayError('VALIDATION_ERROR', 'This clarification exceeds the requirement description limit.', 400, false);
+      }
       return {
         ...res,
         meta: {
@@ -475,17 +488,12 @@ Strict rules:
     const replyBlock = wrapUntrustedBlock('CLIENT_REPLY', input.replyText);
 
     const rawOutput = await this.gemini.generateStructuredJson({
+      abortSignal,
       systemInstruction: HARDENED_SYSTEM_PREAMBLE,
-      userPrompt: `Analyze this client clarification reply targeting ONLY requirement ${input.targetRequirement.code}.
-Do NOT modify unrelated requirements. Preserve the original message semantics. Check whether the reply resolves ambiguity or contradicts the original commitment.
+      userPrompt: `Analyze this client clarification reply targeting ONLY the specified requirement. Assess contradictions without changing unrelated requirements.
 
-Target Requirement (${input.targetRequirement.code}):
-Title: ${sanitizeUntrustedText(input.targetRequirement.title)}
-Description: ${sanitizeUntrustedText(input.targetRequirement.description)}
-Status: ${input.targetRequirement.status}
-
-Clarification Question (${input.question.code}):
-${sanitizeUntrustedText(input.question.question)}
+${wrapUntrustedBlock('TARGET_REQUIREMENT', JSON.stringify(input.targetRequirement)).wrapped}
+${wrapUntrustedBlock('QUESTION', JSON.stringify(input.question)).wrapped}
 
 ${origBlock.wrapped}
 
@@ -510,7 +518,7 @@ Strict rules:
 
     const parsed = parsedResult.data;
     const replyTrimmed = input.replyText.trim();
-    const verifiedQuote = validateAndLocateQuote(replyTrimmed, parsed.newEvidenceQuote);
+    const verifiedQuote = validateAndLocateQuote(replyTrimmed, parsed.newEvidenceQuote, [], true);
     if (!verifiedQuote.valid) throw new GeminiGatewayError('INVALID_AI_OUTPUT', 'The model returned evidence absent from the client message.', 502, true);
 
     const reply: ClarificationReply = {
@@ -525,17 +533,17 @@ Strict rules:
     const briefFieldUpdates: ProposedChange['briefFieldUpdates'] = {};
     const previousBriefFieldValues: ProposedChange['previousBriefFieldValues'] = {};
 
-    if (parsed.budgetUpdate && validateAndLocateQuote(replyTrimmed, parsed.budgetUpdate).valid) {
-      const budgetLoc = validateAndLocateQuote(replyTrimmed, parsed.budgetUpdate);
+    if (parsed.budgetUpdate && validateAndLocateQuote(replyTrimmed, parsed.budgetUpdate, [], true).valid) {
+      const budgetLoc = validateAndLocateQuote(replyTrimmed, parsed.budgetUpdate, [], true);
       previousBriefFieldValues.budget = input.currentBudget;
       briefFieldUpdates.budget = `${budgetLoc.matchedQuote} (Clarified via ${input.question.code})`;
     }
-    if (parsed.timelineUpdate && validateAndLocateQuote(replyTrimmed, parsed.timelineUpdate).valid) {
-      const timeLoc = validateAndLocateQuote(replyTrimmed, parsed.timelineUpdate);
+    if (parsed.timelineUpdate && validateAndLocateQuote(replyTrimmed, parsed.timelineUpdate, [], true).valid) {
+      const timeLoc = validateAndLocateQuote(replyTrimmed, parsed.timelineUpdate, [], true);
       previousBriefFieldValues.timeline = input.currentTimeline;
       briefFieldUpdates.timeline = `${timeLoc.matchedQuote} (Clarified via ${input.question.code})`;
     }
-    if (parsed.outOfScopeAddition && validateAndLocateQuote(replyTrimmed, parsed.outOfScopeAddition).valid) {
+    if (parsed.outOfScopeAddition && validateAndLocateQuote(replyTrimmed, parsed.outOfScopeAddition, [], true).valid) {
       briefFieldUpdates.outOfScope = [
         {
           id: createServerId('out'),
@@ -594,8 +602,10 @@ Strict rules:
   }
 
   async detectScopeCreep(
-    input: z.infer<typeof ScopeCreepRequestSchema>
+    input: z.infer<typeof ScopeCreepRequestSchema>,
+    abortSignal?: AbortSignal
   ): Promise<{ scopeChange: ScopeChange; meta: OrchestrationMeta }> {
+    if (abortSignal?.aborted) throw new GeminiGatewayError('REQUEST_TIMEOUT', 'Request cancelled.', 504, false);
     if (!this.resolveExecutionAndReserve(input.mode)) {
       const scopeChange = detectScopeCreepDeterministic(input);
       return {
@@ -612,20 +622,21 @@ Strict rules:
     const baselineSummary = input.approvedBaseline
       ? `Baseline ${input.approvedBaseline.version}: ${input.approvedBaseline.summary} (Budget: ${input.approvedBaseline.baselineBudget}, Timeline: ${input.approvedBaseline.baselineTimeline})`
       : 'No locked baseline yet.';
-    const reqList = input.existingRequirements
+    const reqList = (input.approvedBaseline?.approvedRequirements ?? input.existingRequirements)
       .filter((req) => !input.approvedBaseline || input.approvedBaseline.approvedRequirementIds.includes(req.id))
-      .map((r) => `- ${r.code} (${r.status}): ${r.title}`)
+      .map((r) => `- ${r.code} (${r.status}): ${r.title} — ${r.description}`)
       .join('\n');
 
     const rawOutput = await this.gemini.generateStructuredJson({
+      abortSignal,
       systemInstruction: HARDENED_SYSTEM_PREAMBLE,
       userPrompt: `Compare this new client follow-up request against the approved scope baseline and existing requirements.
 
 Approved Scope Baseline:
-${sanitizeUntrustedText(baselineSummary)}
+${wrapUntrustedBlock('BASELINE', baselineSummary).wrapped}
 
 Existing Requirements:
-${sanitizeUntrustedText(reqList)}
+${wrapUntrustedBlock('APPROVED_REQUIREMENTS', reqList).wrapped}
 
 ${followUpBlock.wrapped}
 
@@ -682,12 +693,13 @@ Strict rules:
   }
 
   async generateAcceptanceCriteria(
-    input: z.infer<typeof AcceptanceCriteriaRequestSchema>
+    input: z.infer<typeof AcceptanceCriteriaRequestSchema>,
+    abortSignal?: AbortSignal
   ): Promise<{ criteria: AcceptanceCriterion[]; meta: OrchestrationMeta }> {
-    if (input.mode !== 'deterministic' && this.gemini.isAvailable() &&
-        !input.requirements.some(requirement => requirement.status === 'confirmed')) {
+    if (!input.requirements.some(requirement => requirement.status === 'confirmed')) {
       throw new GeminiGatewayError('VALIDATION_ERROR', 'A confirmed requirement is required to generate draft criteria.', 400, false);
     }
+    if (abortSignal?.aborted) throw new GeminiGatewayError('REQUEST_TIMEOUT', 'Request cancelled.', 504, false);
     if (!this.resolveExecutionAndReserve(input.mode)) {
       const criteria = generateAcceptanceCriteriaDeterministic(input);
       return {
@@ -715,10 +727,9 @@ Strict rules:
     const reqBlock = wrapUntrustedBlock('REQUIREMENTS', reqText);
 
     const rawOutput = await this.gemini.generateStructuredJson({
+      abortSignal,
       systemInstruction: HARDENED_SYSTEM_PREAMBLE,
-      userPrompt: `Generate testable Given/When/Then acceptance criteria drafts strictly for these confirmed requirements of project "${sanitizeUntrustedText(
-        input.projectName
-      )}":
+      userPrompt: `Generate testable Given/When/Then acceptance criteria drafts strictly for these confirmed requirements of project "${wrapUntrustedBlock('PROJECT_NAME', input.projectName).wrapped}":
 
 ${reqBlock.wrapped}
 

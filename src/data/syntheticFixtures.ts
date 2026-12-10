@@ -1,3 +1,4 @@
+import { scopeSnapshot } from '../utils/projectTransitions';
 import { EvidenceReference, Project } from '../types/briefready';
 
 function buildEvidence(
@@ -92,7 +93,7 @@ export const SYNTHETIC_SCENARIOS: SyntheticScenarioMeta[] = [
     createProject: (): Project => {
       const projectId = 'proj_bakery_demo';
       const msgId = 'msg_bakery_1';
-      return {
+      const project: Project = {
         id: projectId,
         name: 'Crumb & Hearth Bakery Web & Pre-Order',
         clientName: 'Elena Rostova · Crumb & Hearth',
@@ -560,6 +561,9 @@ export const SYNTHETIC_SCENARIOS: SyntheticScenarioMeta[] = [
           },
         ],
       };
+      const baseline = project.approvedBaseline;
+      if (baseline) baseline.approvedRequirements = project.requirements.filter(r => baseline.approvedRequirementIds.includes(r.id)).map(scopeSnapshot);
+      return project;
     },
   },
   {
@@ -576,7 +580,7 @@ export const SYNTHETIC_SCENARIOS: SyntheticScenarioMeta[] = [
     createProject: (): Project => {
       const projectId = 'proj_ecommerce_demo';
       const msgId = 'msg_ecom_1';
-      return {
+      const project: Project = {
         id: projectId,
         name: 'NookCraft Multi-Vendor Marketplace',
         clientName: 'Marcus Vance · NookCraft Collective',
@@ -954,6 +958,9 @@ export const SYNTHETIC_SCENARIOS: SyntheticScenarioMeta[] = [
           },
         ],
       };
+      const baseline = project.approvedBaseline;
+      if (baseline) baseline.approvedRequirements = project.requirements.filter(r => baseline.approvedRequirementIds.includes(r.id)).map(scopeSnapshot);
+      return project;
     },
   },
   {
@@ -970,7 +977,7 @@ export const SYNTHETIC_SCENARIOS: SyntheticScenarioMeta[] = [
     createProject: (): Project => {
       const projectId = 'proj_mobile_demo';
       const msgId = 'msg_mob_1';
-      return {
+      const project: Project = {
         id: projectId,
         name: 'PulseLoop Mobile Habit & Walk Tracker',
         clientName: 'Priya Nair · PulseLoop',
@@ -1321,6 +1328,9 @@ export const SYNTHETIC_SCENARIOS: SyntheticScenarioMeta[] = [
           },
         ],
       };
+      const baseline = project.approvedBaseline;
+      if (baseline) baseline.approvedRequirements = project.requirements.filter(r => baseline.approvedRequirementIds.includes(r.id)).map(scopeSnapshot);
+      return project;
     },
   },
 ];

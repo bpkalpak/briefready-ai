@@ -15,7 +15,7 @@ test('restricted server denies live mode and runs the judge operations for each 
   const previous = process.env;
   process.env = env;
   let app;
-  try { app = createApiApp({disableRequestLogs:true}); } finally { process.env = previous; }
+  try { app = createApiApp({disableRequestLogs:true, config:{demoOnly:false, geminiApiKey:'dummy', dailyGeminiRequestLimit:8}}); } finally { process.env = previous; }
   const server = app.listen(0,'127.0.0.1');
   await once(server,'listening');
   const base = 'http://127.0.0.1:'+(server.address() as AddressInfo).port;

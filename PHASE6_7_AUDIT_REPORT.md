@@ -1,5 +1,11 @@
 # BriefReady AI independent release audit
 
+## Phase 8A.2 release checkpoint
+
+The subsequent Phase 8A.2 review validated 38 comments against the original release. It found 27 distinct confirmed issues, 7 false positives, 3 duplicates and 1 hosted-ingress uncertainty. The corrected suite passed 61/61, TypeScript and production build. The 42 earlier screen-size/theme checks remain historical. This phase made zero genuine Gemini calls.
+
+[Independent findings register and verification](./CODERABBIT_REVIEW_REPORT.md)
+
 ## Restricted public demonstration review - 10 December 2026
 
 **Restricted deterministic demonstration: GO. Full genuine AI production release: NO-GO.**

@@ -5,7 +5,7 @@ import { SYNTHETIC_SCENARIOS } from '../data/syntheticFixtures';
 import { AppPage } from '../types/briefready';
 
 export const DemoWorkspacePage: React.FC = () => {
-  const { activeProject, loadScenarioProject } = useProjectStore();
+  const { activeProject, loadScenarioProject, setCurrentPage } = useProjectStore();
 
   const jumpTargets: Array<{ label: string; page: AppPage }> = [
     { label: 'Evidence Workspace', page: 'workspace' },
@@ -130,7 +130,7 @@ export const DemoWorkspacePage: React.FC = () => {
             <button
               key={item.name}
               type="button"
-              onClick={() => loadScenarioProject(activeProject.fixtureScenarioKey ?? 'bakery', item.page)}
+              onClick={() => setCurrentPage(item.page)}
               className="flex items-center justify-between gap-2 px-3.5 py-3 rounded-xl border border-[var(--border)] hover:border-[var(--accent)] bg-[var(--surface)] text-left text-[var(--ink)] transition-colors"
             >
               <span className="font-medium truncate">{item.name}</span>

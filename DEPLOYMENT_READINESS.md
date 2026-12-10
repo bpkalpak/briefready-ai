@@ -1,5 +1,11 @@
 # Deployment readiness
 
+## Phase 8A.2 release checkpoint
+
+Restricted deterministic demonstration GO. Full genuine AI production NO-GO. All four deterministic routes passed with a disabled provider. The free Render configuration retains demo-only mode, zero request allowance and manual deployment. Hosted ingress remains untested: users behind a shared proxy peer could share the rate limit. Confirm this using two independent clients when a hosted verification is authorized.
+
+[Independent findings register and verification](./CODERABBIT_REVIEW_REPORT.md)
+
 ## Restricted public demonstration review - 10 December 2026
 
 **Restricted deterministic demonstration: GO. Full genuine AI production release: NO-GO.**
@@ -96,8 +102,8 @@ Use a second terminal to check `Invoke-RestMethod http://localhost:3000/api/heal
 ## Controlled Gemini verification
 
 1. Select a Google AI Studio project you control. Check that it displays Free Tier. In Google Cloud Billing → My projects verify the same project has **no billing account linked**. A model ID and a successful health check do not establish this.
-2. Create a dedicated API key for that project. If .env does not exist, copy .env.example to .env. Enter the secret directly in that local file as GEMINI_API_KEY. Keep the variable server-side. Set GEMINI_MODEL to gemini-4-hydrogen and GEMINI_DAILY_REQUEST_LIMIT to 4 for the authorized run.
-3. After confirming authorization, start one fresh process. Use synthetic input and explicit gemini mode. Make one request each for analysis, a linked clarification diff, scope against approved IDs, and draft criteria. Stop on error or exhausted quota. Verify meta.mode, model, verbatim evidence, selected target, scope classification and draft approval status. Record the counter delta. Restore the allowance to zero afterward.
+2. Create a dedicated API key for that project. If .env does not exist, copy .env.example to .env. Enter the secret directly in that local file as GEMINI_API_KEY. Keep the variable server-side. For a separately authorized local live test, set BRIEFREADY_DEMO_ONLY=false in that process only. Keep Render restricted. Set GEMINI_MODEL to gemini-4-hydrogen and GEMINI_DAILY_REQUEST_LIMIT to 4 for the authorized run.
+3. After confirming authorization, start one fresh process. Use synthetic input and explicit gemini mode. Make one request each for analysis, a linked clarification diff, scope against approved IDs, and draft criteria. Stop on error or exhausted quota. Verify meta.mode, model, verbatim evidence, selected target, scope classification and draft approval status. Record the counter delta. Restore BRIEFREADY_DEMO_ONLY=true and the allowance to zero afterward.
 4. In-memory counters reset on restart and cannot guarantee a financial spending limit. Avoid restarting during a controlled run.
 
 [API key setup](https://ai.google.dev/gemini-api/docs/api-key) · [Project billing verification](https://cloud.google.com/billing/docs/how-to/verify-billing-enabled) · [Hydrogen model](https://aistudio.google.com/models/hydrogen) · [Render free services](https://render.com/docs/free)

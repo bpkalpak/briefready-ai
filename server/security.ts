@@ -166,7 +166,10 @@ export function applySecurityHeaders(_req: Request, res: Response, next: NextFun
 
 export function createTimeoutMiddleware(timeoutMs: number) {
   return (_req: Request, res: Response, next: NextFunction): void => {
+    const controller = new AbortController();
+    res.locals.signal = controller.signal;
     const timer = setTimeout(() => {
+      controller.abort();
       if (!res.headersSent) {
         res.status(504).json({
           error: {
@@ -179,7 +182,10 @@ export function createTimeoutMiddleware(timeoutMs: number) {
     }, timeoutMs);
 
     res.on('finish', () => clearTimeout(timer));
-    res.on('close', () => clearTimeout(timer));
+    res.once('close', () => {
+      clearTimeout(timer);
+      if (!res.writableEnded) controller.abort();
+    });
     next();
   };
 }

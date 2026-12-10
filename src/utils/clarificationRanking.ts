@@ -190,10 +190,9 @@ export function rankAndDeduplicateQuestions(
     const isDuplicate = keptTokens.some((existing, idx) => {
       const sim = jaccardTokenSimilarity(existing, tokens);
       const sameTarget =
-        kept[idx].linkedRequirementIds.length > 0 &&
         kept[idx].linkedRequirementIds.every((id) => item.linkedRequirementIds.includes(id)) &&
         item.linkedRequirementIds.length === kept[idx].linkedRequirementIds.length;
-      return sim >= 0.68 || (sameTarget && sim >= 0.45);
+      return sameTarget && sim >= (item.linkedRequirementIds.length ? 0.45 : 0.68);
     });
 
     if (!isDuplicate) {

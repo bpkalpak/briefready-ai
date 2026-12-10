@@ -74,8 +74,8 @@ test('POST /api/projects/analyze validates valid request, computes exact offsets
   const provider = createMockProvider(async () => ({
     requirements: [
       {
-        title: 'Browse daily sourdough loaves with prices',
-        description: 'Public catalog showing daily sourdough loaves and unit prices.',
+        title: 'Customers must browse daily sourdough loaves with clear prices.',
+        description: 'Customers must browse daily sourdough loaves with clear prices.',
         category: 'Storefront',
         status: 'confirmed',
         evidenceQuote: 'Customers must browse daily sourdough loaves with clear prices.',
@@ -104,6 +104,12 @@ test('POST /api/projects/analyze validates valid request, computes exact offsets
         status: 'missing',
         evidenceQuote: null,
         uncertaintyReason: 'Budget not mentioned.',
+      },
+      {
+        title: 'Integrate Stripe with a $500 budget',
+        description: 'Configure paid Stripe invoicing for $500.',
+        category: 'Finance', status: 'confirmed',
+        evidenceQuote: 'Keep hosting fast and modern.',
       },
     ],
     clarificationQuestions: [
@@ -191,6 +197,9 @@ test('POST /api/projects/analyze validates valid request, computes exact offsets
     assert.equal(req1.evidenceRefs.length, 0);
     assert.match(req1.uncertaintyReason ?? '', /Unverified model claim/);
 
+    const unsupported = data.project.requirements[4];
+    assert.equal(unsupported.status, 'unclear');
+    assert.equal(unsupported.provenance, 'manual_unverified');
     // Invented timeline & budget MUST NOT pass through as source-confirmed
     assert.equal(data.project.finalBrief.budget, 'Pending client confirmation');
     assert.equal(data.project.finalBrief.budgetProvenance, 'gemini_suggestion');
@@ -652,4 +661,54 @@ test('Flash 3.8 provider 503 consumes one slot and requires explicit fallback', 
       assert.equal(attempts,1);
     });
   } finally { globalThis.fetch = original; }
+});
+
+test('SDK continuation token cannot dispatch a second model request', async t => {
+  const transport = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    continuationToken:'fixture-token', candidates:[{finishReason:'CONTINUATION', content:{parts:[{text:'{}'}]}}],
+  }));
+  const provider = createLiveGeminiProvider({...getServerConfig(), demoOnly:false, geminiApiKey:'fixture', modelAllowlisted:true});
+  await assert.rejects(provider.generateStructuredJson({systemInstruction:'Fixture', userPrompt:'Fixture', responseSchema:{type:'OBJECT'}}),
+    {code:'INVALID_AI_OUTPUT'});
+  assert.equal(transport.mock.callCount(), 1);
+});
+
+test('demo-only provider rejects direct dispatch with conflicting key and allowance', async t => {
+  const transport = t.mock.method(globalThis, 'fetch', async () => { throw Error('Unexpected dispatch'); });
+  const provider = createLiveGeminiProvider({...getServerConfig(), demoOnly:true, geminiApiKey:'fixture', dailyGeminiRequestLimit:9});
+  assert.equal(provider.isAvailable(),false);
+  await assert.rejects(provider.generateStructuredJson({systemInstruction:'Fixture',userPrompt:'Fixture',responseSchema:{}}),{code:'API_UNAVAILABLE'});
+  assert.equal(transport.mock.callCount(),0);
+});
+
+test('bulk criterion requests accept long source descriptions and reject an unclear-only pool offline', async () => {
+  const provider = createMockProvider(async () => { throw Error('Unexpected provider'); }, false);
+  await withTestServer(provider, {}, async base => {
+    const rows = Array.from({length:60}, (_,i) => ({id:String(i),code:'REQ-'+i,category:'Scope',title:'Export',description:'Report '.repeat(300),status:'confirmed'}));
+    const post = (requirements:typeof rows) => fetch(base+'/api/brief/acceptance-criteria', {method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({mode:'deterministic',projectId:'offline',projectName:'Reports',requirements})});
+    assert.equal((await post(rows)).status,200);
+    assert.equal((await post([{...rows[0],status:'unclear'}])).status,400);
+  });
+});
+
+test('Clarification accepts a short exact amount and encloses client metadata in the prompt', async () => {
+  const provider = createMockProvider(async ({userPrompt}) => {
+    assert.match(userPrompt,/<<<UNTRUSTED_TARGET_REQUIREMENT_[A-F0-9]+>>>[^]*Fixture target[^]*<<<END_UNTRUSTED_TARGET_REQUIREMENT_/);
+    assert.match(userPrompt,/<<<UNTRUSTED_QUESTION_[A-F0-9]+>>>[^]*Fixture question[^]*<<<END_UNTRUSTED_QUESTION_/);
+    return {proposedTitle:'Fixture target', proposedDescription:'Budget of $500', proposedStatus:'confirmed',
+      newEvidenceQuote:'$500', contradictsOriginal:false, budgetUpdate:'$500'};
+  });
+  await withTestServer(provider,{},async base => {
+    const payload = {projectId:'fixture',projectName:'Fixture',originalMessage:'Please clarify the project budget.',
+      question:{id:'q',code:'Q-01',question:'Fixture question',priority:'high',category:'Budget',linkedRequirementIds:['r']},
+      targetRequirement:{id:'r',code:'REQ-01',title:'Fixture target',description:'x'.repeat(1501),category:'Budget',status:'unclear'},
+      replyText:'$500',currentBudget:'Pending',currentTimeline:'Pending',mode:'gemini'};
+    const res = await fetch(base+'/api/clarifications/diff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    assert.equal(res.status,200);
+    const {proposedChange} = await res.json();
+    assert.equal(proposedChange.newEvidenceQuote,'$500');
+    assert.equal(proposedChange.before.description,payload.targetRequirement.description);
+    assert.equal(proposedChange.status,'pending');
+  });
 });

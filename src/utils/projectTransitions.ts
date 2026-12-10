@@ -51,7 +51,10 @@ export function applyUpdateRequirement(
     return { project, ok: false, error: 'Requirement not found.' };
   }
 
-  const nextStatus = updates.status ?? existing.status;
+  const claimChanged = (updates.title !== undefined && updates.title.trim() !== existing.title.trim()) ||
+    (updates.description !== undefined && updates.description.trim() !== existing.description.trim());
+  const nextStatus = claimChanged && (updates.status ?? existing.status) === 'confirmed'
+    ? 'unclear' : updates.status ?? existing.status;
   if (nextStatus === 'confirmed' && existing.evidenceRefs.length === 0) {
     return {
       project,
@@ -71,7 +74,8 @@ export function applyUpdateRequirement(
       ...req,
       ...updates,
       status: nextStatus,
-      provenance: nextProvenance,
+      provenance: claimChanged ? 'manual_unverified' as const : nextProvenance,
+      evidenceRefs: claimChanged ? [] : req.evidenceRefs,
       updatedAt: new Date().toISOString(),
     };
   });
@@ -255,7 +259,10 @@ export function applyAcceptProposedChange(project: Project, changeId: string): T
     };
   });
 
-  const updatedBrief = { ...project.finalBrief };
+  const updatedBrief = { ...project.finalBrief, fieldOwners: { ...project.finalBrief.fieldOwners } };
+  for (const field of ['budget', 'timeline'] as const) {
+    if (change.briefFieldUpdates[field]) updatedBrief.fieldOwners[field] = change.id;
+  }
   if (change.briefFieldUpdates.budget) {
     updatedBrief.budget = change.briefFieldUpdates.budget;
     updatedBrief.budgetProvenance = 'source_backed';
@@ -292,6 +299,7 @@ export function applyAcceptProposedChange(project: Project, changeId: string): T
       explanation:
         change.contradictionNote ||
         `Client clarification reply reverses or contradicts the earlier statement for ${targetReq.code}.`,
+      alternatives: { original: targetReq, proposed: updatedReqs.find(r => r.id === targetReq.id)! },
       requirementAId: targetReq.id,
       requirementBId: targetReq.id,
       evidenceA: origEv,
@@ -328,6 +336,7 @@ export function applyAcceptProposedChange(project: Project, changeId: string): T
         c.id === changeId
           ? {
               ...c, status: 'accepted', resolvedAt: now, acceptedRequirementUpdatedAt: nowIso, createdConflictId,
+              previousFieldOwners: { ...project.finalBrief.fieldOwners },
               priorBriefProvenance: {
                 budgetProvenance: project.finalBrief.budgetProvenance,
                 timelineProvenance: project.finalBrief.timelineProvenance,
@@ -388,7 +397,9 @@ export function applyUndoProposedChange(project: Project, changeId: string): Tra
 
   if (change.status === 'accepted' && change.acceptedRequirementUpdatedAt) {
     const current = project.requirements.find((r) => r.id === change.requirementId);
-    if (current?.updatedAt !== change.acceptedRequirementUpdatedAt ||
+    const overwritten = (['budget', 'timeline'] as const).some(field =>
+      change.briefFieldUpdates[field] && project.finalBrief.fieldOwners?.[field] !== change.id);
+    if (overwritten || current?.updatedAt !== change.acceptedRequirementUpdatedAt ||
         (change.briefFieldUpdates.budget && change.briefFieldUpdates.budget !== project.finalBrief.budget) ||
         (change.briefFieldUpdates.timeline && change.briefFieldUpdates.timeline !== project.finalBrief.timeline)) {
       return { project, ok: false, error: 'A later edit overlaps this decision. Review the current brief before reverting.' };
@@ -420,7 +431,12 @@ export function applyUndoProposedChange(project: Project, changeId: string): Tra
         })
       : project.requirements;
 
-  const restoredBrief = { ...project.finalBrief };
+  const restoredBrief = { ...project.finalBrief, fieldOwners: { ...project.finalBrief.fieldOwners } };
+  for (const field of ['budget', 'timeline'] as const) {
+    if (change.status === 'accepted' && change.briefFieldUpdates[field]) {
+      restoredBrief.fieldOwners[field] = change.previousFieldOwners?.[field];
+    }
+  }
   if (change.status === 'accepted') {
     if (change.briefFieldUpdates.budget && change.previousBriefFieldValues.budget !== undefined) {
       restoredBrief.budget = change.previousBriefFieldValues.budget;
@@ -497,6 +513,11 @@ export function applyResolveConflict(
   const nowIso = new Date().toISOString();
 
   const updatedReqs = project.requirements.map((r) => {
+    if (conflict.alternatives && r.id === conflict.requirementAId && choice !== 'custom') {
+      const selected = choice === 'keep_a' ? conflict.alternatives.original : conflict.alternatives.proposed;
+      return { ...selected, status: selected.evidenceRefs.length ? 'confirmed' as const : selected.status,
+        uncertaintyReason: undefined, updatedAt: nowIso };
+    }
     if (choice === 'keep_a') {
       if (r.id === conflict.requirementAId) {
         return {
@@ -543,6 +564,8 @@ export function applyResolveConflict(
           status: 'resolved' as const,
           resolutionChoice: choice,
           resolutionNote,
+          resolutionBefore: [reqA, reqB].filter((r): r is Requirement => !!r),
+          resolutionAfter: updatedReqs.filter(r => r.id === reqA?.id || r.id === reqB?.id),
           previousReqAStatus: reqA?.status,
           previousReqBStatus: reqB?.status,
           previousReqAUncertainty: reqA?.uncertaintyReason,
@@ -587,8 +610,15 @@ export function applyReopenConflict(project: Project, conflictId: string): Trans
     return { project, ok: false, error: 'Conflict is not currently resolved.' };
   }
 
+  if (conflict.resolutionAfter?.some(snapshot =>
+    JSON.stringify(project.requirements.find(r => r.id === snapshot.id)) !== JSON.stringify(snapshot))) {
+    return { project, ok: false, error: 'A later decision changed a requirement in this conflict.' };
+  }
   const nowIso = new Date().toISOString();
   const updatedReqs = project.requirements.map((r) => {
+    if (conflict.resolutionChoice === 'custom') return r;
+    const original = conflict.resolutionBefore?.find(snapshot => snapshot.id === r.id);
+    if (original) return original;
     if (r.id === conflict.requirementAId && conflict.previousReqAStatus) {
       return {
         ...r,
@@ -643,6 +673,10 @@ export function applyReopenConflict(project: Project, conflictId: string): Trans
   };
 }
 
+export function scopeSnapshot({ id, code, title, description, category, status }: Requirement) {
+  return { id, code, title, description, category, status };
+}
+
 export function applyLockScopeBaseline(project: Project, summary?: string): Project {
   const confirmedIds = project.requirements
     .filter((r) => r.status === 'confirmed' && r.evidenceRefs.length > 0)
@@ -657,6 +691,7 @@ export function applyLockScopeBaseline(project: Project, summary?: string): Proj
     lockedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
     approvedBy: 'Product Lead (Human Approval)',
     approvedRequirementIds: confirmedIds,
+    approvedRequirements: project.requirements.filter(r => confirmedIds.includes(r.id)).map(scopeSnapshot),
     baselineBudget: project.finalBrief.budget,
     baselineTimeline: project.finalBrief.timeline,
     summary:
@@ -775,6 +810,9 @@ export function applyUndoScopeChangeDecision(
     return { project, ok: false, error: 'No scope decision to revert.' };
   }
 
+  if (target.createdRequirementId && project.approvedBaseline?.approvedRequirementIds.includes(target.createdRequirementId)) {
+    return { project, ok: false, error: 'The locked baseline includes this approved requirement.' };
+  }
   const filteredReqs = target.createdRequirementId
     ? project.requirements.filter((r) => r.id !== target.createdRequirementId)
     : project.requirements;
@@ -827,4 +865,8 @@ export function applyRemoveAcceptanceCriterion(project: Project, criterionId: st
       'brief'
     ),
   };
+}
+
+export function nextCriterionNumber(criteria: AcceptanceCriterion[]) {
+  return criteria.reduce((highest, item) => Math.max(highest, Number(/^AC-(\d+)$/.exec(item.code)?.[1] ?? 0)), 0) + 1;
 }

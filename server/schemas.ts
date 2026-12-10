@@ -30,8 +30,8 @@ export const ClarificationDiffRequestSchema = z.object({
   targetRequirement: z.object({
     id: z.string().trim().min(1).max(80),
     code: z.string().trim().min(1).max(20),
-    title: z.string().trim().min(1).max(200),
-    description: z.string().trim().min(1).max(1500),
+    title: z.string().trim().min(1).max(240),
+    description: z.string().trim().min(1).max(10000),
     status: z.enum(['confirmed', 'unclear', 'missing']),
     category: z.string().trim().min(1).max(120),
     uncertaintyReason: z.string().max(1000).optional(),
@@ -46,6 +46,15 @@ export const ClarificationDiffRequestSchema = z.object({
   mode: AnalysisModeSchema.optional().default('auto'),
 });
 
+const ScopeRequirementSchema = z.object({
+  id: z.string().max(80),
+  code: z.string().max(20),
+  title: z.string().max(240),
+  description: z.string().max(10000),
+  status: z.enum(['confirmed', 'unclear', 'missing']),
+  category: z.string().max(120),
+});
+
 export const ScopeCreepRequestSchema = z.object({
   projectId: z.string().trim().min(1).max(80),
   projectName: z.string().trim().min(1).max(120),
@@ -55,21 +64,11 @@ export const ScopeCreepRequestSchema = z.object({
       summary: z.string().max(500),
       baselineBudget: z.string().max(200),
       baselineTimeline: z.string().max(200),
+      approvedRequirements: z.array(ScopeRequirementSchema).max(60).optional(),
       approvedRequirementIds: z.array(z.string()).max(60),
     })
     .nullable(),
-  existingRequirements: z
-    .array(
-      z.object({
-        id: z.string().max(80),
-        code: z.string().max(20),
-        title: z.string().max(240),
-        description: z.string().max(1500),
-        status: z.enum(['confirmed', 'unclear', 'missing']),
-        category: z.string().max(120),
-      })
-    )
-    .max(60),
+  existingRequirements: z.array(ScopeRequirementSchema).max(60),
   followUpText: z
     .string()
     .trim()
@@ -88,7 +87,7 @@ export const AcceptanceCriteriaRequestSchema = z.object({
         id: z.string().max(80),
         code: z.string().max(20),
         title: z.string().max(240),
-        description: z.string().max(1500),
+        description: z.string().max(10000),
         category: z.string().max(120),
         status: z.enum(['confirmed', 'unclear', 'missing']),
       })
@@ -182,7 +181,7 @@ export const GeminiClarificationDiffOutputSchema = z.object({
   proposedTitle: z.string().min(2).max(240),
   proposedDescription: z.string().min(5).max(1600),
   proposedStatus: normalizedEnum(['confirmed', 'unclear']),
-  newEvidenceQuote: z.string().min(2).max(1500),
+  newEvidenceQuote: z.string().min(1).max(1500),
   contradictsOriginal: z.boolean(),
   contradictionNote: z.string().nullable().optional(),
   budgetUpdate: z.string().nullable().optional(),

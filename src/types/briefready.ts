@@ -100,6 +100,7 @@ export interface RequirementSnapshot {
 export type AnalysisExecutionMode = 'gemini_live' | 'deterministic_fallback' | 'synthetic_fixture';
 
 export interface ProposedChange {
+  previousFieldOwners?: Partial<Record<'budget' | 'timeline', string>>;
   id: string;
   projectId: string;
   questionId: string;
@@ -123,7 +124,10 @@ export interface ProposedChange {
   createdConflictId?: string;
 }
 
+export type ScopeRequirement = Pick<Requirement, 'id' | 'code' | 'title' | 'description' | 'category' | 'status'>;
+
 export interface ApprovedScopeBaseline {
+  approvedRequirements?: ScopeRequirement[];
   id: string;
   projectId: string;
   version: string;
@@ -136,6 +140,9 @@ export interface ApprovedScopeBaseline {
 }
 
 export interface Conflict {
+  alternatives?: { original: Requirement; proposed: Requirement };
+  resolutionBefore?: Requirement[];
+  resolutionAfter?: Requirement[];
   id: string;
   projectId: string;
   code: string;
@@ -196,6 +203,7 @@ export interface BriefListItem {
 }
 
 export interface FinalBriefDocument {
+  fieldOwners?: Partial<Record<'budget' | 'timeline', string>>;
   overview: string;
   overviewProvenance: SuggestionProvenance;
   objectives: BriefListItem[];

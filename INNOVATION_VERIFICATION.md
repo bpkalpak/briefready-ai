@@ -1,5 +1,11 @@
 # Innovation Verification Matrix (Phases 3–5)
 
+## Phase 8A.2 release checkpoint
+
+All seven offline innovations passed the corrected regression suite. Focused checks covered short evidence spans, question deduplication across different targets, pending critical blockers, contradictory same-ID alternatives, scope locks after edits, same-value commercial decisions and unique criterion codes. The judge workflow also verified source navigation and both exported formats.
+
+[Independent findings register and verification](./CODERABBIT_REVIEW_REPORT.md)
+
 ## Restricted public demonstration review - 10 December 2026
 
 **Restricted deterministic demonstration: GO. Full genuine AI production release: NO-GO.**

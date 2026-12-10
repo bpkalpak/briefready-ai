@@ -1,5 +1,11 @@
 # Security and privacy audit
 
+## Phase 8A.2 release checkpoint
+
+The restricted profile takes precedence over configuration overrides and prevents SDK construction. Explicit live requests to all four routes were denied locally with conflicting test credentials and allowance. Intercepted outbound transports and daily reservations both measured zero. The installed SDK’s automatic continuation is explicitly disabled and regression-tested. Model fields travel within untrusted prompt boundaries. Keep proxy trust disabled pending independent hosted-ingress verification.
+
+[Independent findings register and verification](./CODERABBIT_REVIEW_REPORT.md)
+
 ## Restricted public demonstration review - 10 December 2026
 
 **Restricted deterministic demonstration: GO. Full genuine AI production release: NO-GO.**

@@ -25,6 +25,7 @@ import {
   applyRecordClarificationReply,
   applyRejectProposedChange,
   applyRemoveAcceptanceCriterion,
+  nextCriterionNumber,
   applyReopenConflict,
   applyResolveConflict,
   applyUndoProposedChange,
@@ -129,8 +130,12 @@ export const ProjectStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const projectsRef = useRef<Project[]>(projects);
   projectsRef.current = projects;
 
+  const healthSequence = useRef(0);
+  const generations = useRef(new Map<string, number>());
   const refreshBackendHealth = useCallback(async () => {
+    const version = ++healthSequence.current;
     const status = await briefApiService.checkHealth();
+    if (version !== healthSequence.current) return;
     setBackendHealth(status);
   }, []);
 
@@ -185,6 +190,7 @@ export const ProjectStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const scenario = SYNTHETIC_SCENARIOS.find((s) => s.key === key);
       if (!scenario) return;
       const freshProject = scenario.createProject();
+      generations.current.set(freshProject.id, (generations.current.get(freshProject.id) ?? 0) + 1);
 
       setProjects((prev) => {
         const exists = prev.some((p) => p.id === freshProject.id);
@@ -232,6 +238,7 @@ export const ProjectStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const question = activeProject.clarificationQuestions.find((q) => q.id === questionId);
       if (!question || !replyText.trim()) return null;
 
+      const generation = generations.current.get(activeProject.id);
       const { proposedChange, reply, meta } = await briefApiService.generateClarificationDiff(
         activeProject,
         question,
@@ -239,6 +246,7 @@ export const ProjectStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
         mode
       );
 
+      if (generation !== generations.current.get(activeProject.id)) return null;
       updateActiveProject((project) =>
         applyRecordClarificationReply(
           project,
@@ -303,11 +311,13 @@ export const ProjectStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const addFollowUpScopeRequest = useCallback(
     async (followUpText: string, mode: RequestedAnalysisMode = 'auto') => {
       if (!followUpText.trim()) return;
+      const generation = generations.current.get(activeProject.id);
       const { scopeChange: detected, meta } = await briefApiService.detectScopeCreepFromFollowUp(
         activeProject,
         followUpText,
         mode
       );
+      if (generation !== generations.current.get(activeProject.id)) return;
       updateActiveProject((project) => ({
         ...project,
         scopeChanges: [detected, ...project.scopeChanges],
@@ -350,6 +360,11 @@ export const ProjectStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
         finalBrief: {
           ...project.finalBrief,
           ...updates,
+          fieldOwners: {
+            ...project.finalBrief.fieldOwners,
+            ...(updates.budget !== undefined && { budget: 'editor' }),
+            ...(updates.timeline !== undefined && { timeline: 'editor' }),
+          },
         },
         activityLog: appendActivityEvent(
           project,
@@ -407,7 +422,7 @@ export const ProjectStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
         const newAc: AcceptanceCriterion = {
           id: createStableId('ac'),
           projectId: project.id,
-          code: `AC-${String(project.acceptanceCriteria.length + 1).padStart(2, '0')}`,
+          code: `AC-${String(nextCriterionNumber(project.acceptanceCriteria)).padStart(2, '0')}`,
           requirementId: linkedReq?.id,
           requirementCode: linkedReq?.code,
           given: input.given.trim(),
@@ -428,13 +443,17 @@ export const ProjectStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const generateAdditionalAcceptanceCriteria = useCallback(
     async (mode: RequestedAnalysisMode = 'auto') => {
+      const generation = generations.current.get(activeProject.id);
       const { criteria: generated, meta } = await briefApiService.generateSmartAcceptanceCriteria(
         activeProject,
         mode
       );
+      if (generation !== generations.current.get(activeProject.id)) throw new Error('Scenario was reloaded.');
       updateActiveProject((project) => ({
         ...project,
-        acceptanceCriteria: [...project.acceptanceCriteria, ...generated],
+        acceptanceCriteria: [...project.acceptanceCriteria, ...generated.map((criterion, index) => ({
+          ...criterion, code: 'AC-' + String(nextCriterionNumber(project.acceptanceCriteria) + index).padStart(2, '0'),
+        }))],
         activityLog: appendActivityEvent(
           project,
           meta.mode === 'gemini_live'

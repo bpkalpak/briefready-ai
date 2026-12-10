@@ -122,7 +122,7 @@ export function mapSdkErrorToGatewayError(err: unknown): GeminiGatewayError {
 
 export function createLiveGeminiProvider(config: ServerConfig): GeminiProvider {
   const client =
-    config.geminiApiKey && config.modelAllowlisted
+    !config.demoOnly && config.geminiApiKey && config.modelAllowlisted
       ? new GoogleGenAI({
           apiKey: config.geminiApiKey,
           httpOptions: {
@@ -195,6 +195,7 @@ export function createLiveGeminiProvider(config: ServerConfig): GeminiProvider {
             systemInstruction: request.systemInstruction,
             responseMimeType: 'application/json',
             responseSchema: request.responseSchema,
+            automaticContinuation: false,
             seed: 42,
             abortSignal: timeoutController.signal,
           },
@@ -222,7 +223,7 @@ export function createLiveGeminiProvider(config: ServerConfig): GeminiProvider {
         const response = await Promise.race([sdkPromise, timeoutPromise]);
 
         const finish = response.candidates?.[0]?.finishReason;
-        if (finish && finish !== 'STOP') {
+        if (finish !== 'STOP') {
           throw new GeminiGatewayError('INVALID_AI_OUTPUT', 'Gemini did not complete the structured response.', 502, true);
         }
 

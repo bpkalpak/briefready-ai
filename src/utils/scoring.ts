@@ -26,7 +26,8 @@ export function calculateScopeReadiness(project: Project): ScopeReadinessCalcula
   const missingCount = project.requirements.filter((r) => r.status === 'missing').length;
 
   const openCriticalCount = project.clarificationQuestions.filter(
-    (q) => q.status === 'open' && q.priority === 'critical'
+    (q) => q.priority === 'critical' && (q.status === 'open' || (q.status === 'answered' &&
+      project.proposedChanges.some(c => c.questionId === q.id && c.status === 'pending')))
   ).length;
   const openHighCount = project.clarificationQuestions.filter(
     (q) => q.status === 'open' && q.priority === 'high'

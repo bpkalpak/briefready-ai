@@ -361,7 +361,7 @@ export const briefApiService = {
     const targetReq =
       project.requirements.find((r) => question.linkedRequirementIds.includes(r.id));
     if (!targetReq) {
-      throw new Error('This question has no linked requirement. Select a question linked to the requirement you want to clarify.');
+      throw new BriefApiError('VALIDATION_ERROR', 'This question has no linked requirement. Select a linked question.', 400, false);
     }
 
     const originalMessage = project.sourceMessages[0]?.originalText ?? '';
@@ -409,6 +409,9 @@ export const briefApiService = {
     followUpText: string,
     mode: RequestedAnalysisMode = 'auto'
   ): Promise<DetectScopeCreepResponse> {
+    if (project.approvedBaseline && !project.approvedBaseline.approvedRequirements) {
+      throw new BriefApiError('VALIDATION_ERROR', 'Review and lock the scope again to capture its approved text.', 400, false);
+    }
     const validated = await postJson(
       '/api/scope/detect-creep',
       {
@@ -421,9 +424,10 @@ export const briefApiService = {
               baselineBudget: project.approvedBaseline.baselineBudget,
               baselineTimeline: project.approvedBaseline.baselineTimeline,
               approvedRequirementIds: project.approvedBaseline.approvedRequirementIds,
+              approvedRequirements: project.approvedBaseline.approvedRequirements,
             }
           : null,
-        existingRequirements: project.requirements.map((r) => ({
+        existingRequirements: (project.approvedBaseline ? [] : project.requirements).map((r) => ({
           id: r.id,
           code: r.code,
           title: r.title,

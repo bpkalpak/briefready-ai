@@ -33,6 +33,7 @@ import {
   applyRecordClarificationReply,
   applyRejectProposedChange,
   applyRemoveAcceptanceCriterion,
+  nextCriterionNumber,
   applyReopenConflict,
   applyResolveConflict,
   applyUndoProposedChange,
@@ -526,6 +527,30 @@ test('Scenario 17 (Stale Diff, Double-Accept & Contradiction Conflict Logging): 
   assert.equal(applyAcceptProposedChange(accepted.project, 'chg_stale').ok, false);
   assert.equal(applyRejectProposedChange(accepted.project, 'chg_stale').ok, false);
 
+  const pendingQuestion = withDiff.clarificationQuestions.find(q=>q.id === qTarget.id)!;
+  const readiness = calculateScopeReadiness({...withDiff, clarificationQuestions:[{...pendingQuestion,priority:'critical'}]});
+  assert.ok(readiness.score <= 69);
+  assert.match(readiness.factors.map(f => f.formulaText).join(' '), /1 critical/);
+  const conflictId = accepted.project.conflicts[0].id;
+  for (const choice of ['keep_a', 'keep_b'] as const) {
+    const resolved = applyResolveConflict(accepted.project, conflictId, choice, 'Synthetic decision');
+    assert.equal(resolved.project.requirements.find(r => r.id === linkedReq.id)?.description,
+      choice === 'keep_a' ? linkedReq.description : 'Cash only at pickup.');
+    assert.deepEqual(applyReopenConflict(resolved.project, conflictId).project.requirements, accepted.project.requirements);
+  }
+  const anotherReq = withDiff.requirements.find(r => r.id !== linkedReq.id)!;
+  const first = withDiff.proposedChanges[0];
+  const value = 'INR 35000';
+  const projectA = applyAcceptProposedChange({...withDiff, proposedChanges:[{
+    ...first, briefFieldUpdates:{budget:value}, previousBriefFieldValues:{budget:withDiff.finalBrief.budget},
+  }]}, first.id).project;
+  const second = {...first, id:'second', requirementId:anotherReq.id, requirementCode:anotherReq.code,
+    before:{...anotherReq}, after:{...anotherReq}, baseRequirementUpdatedAt:anotherReq.updatedAt,
+    briefFieldUpdates:{budget:value}, previousBriefFieldValues:{budget:value}};
+  const decisionB = applyAcceptProposedChange({...projectA,proposedChanges:[second,...projectA.proposedChanges]}, second.id);
+  assert.equal(decisionB.ok,true);
+  assert.equal(applyUndoProposedChange(decisionB.project,first.id).ok,false);
+  assert.equal(applyUndoProposedChange(decisionB.project,second.id).ok,true);
   // Undo restores requirement and removes contradiction conflict created by diff
   const undone = applyUndoProposedChange(accepted.project, 'chg_stale');
   assert.equal(undone.ok, true);
@@ -545,6 +570,8 @@ test('Scenario 18 (Conflict Resolve & Reopen): preserves uncertainty reasons and
     'resolved'
   );
 
+  const later = applyUpdateRequirement(resolved.project, origReqB.id, {description:'A different decision'});
+  assert.equal(applyReopenConflict(later.project, openConflict.id).ok, false);
   const reopened = applyReopenConflict(resolved.project, openConflict.id);
   assert.equal(reopened.ok, true);
   const restoredReqB = reopened.project.requirements.find((r) => r.id === openConflict.requirementBId)!;
@@ -558,6 +585,8 @@ test('Scenario 19 (Scope Creep Approve, Defer, Reject & Undo): cleanly rolls bac
 
   const approved = applyDecideScopeChange(bakery, pendingScope.id, 'approved');
   assert.equal(approved.ok, true);
+  const locked = applyLockScopeBaseline(approved.project);
+  assert.equal(applyUndoScopeChangeDecision(locked, pendingScope.id).ok, false);
   assert.equal(approved.project.requirements.length, bakery.requirements.length + 1);
   assert.equal(approved.project.finalBrief.inScope.length, bakery.finalBrief.inScope.length + 1);
 
@@ -603,6 +632,7 @@ test('Scenario 21 (Free-Tier Model Allowlist): allows verified free-tier models 
   assert.equal(resolveAllowlistedFreeTierModel(undefined).allowlisted, true);
   assert.equal(resolveAllowlistedFreeTierModel('gemini-4-hydrogen').allowlisted, true);
   assert.equal(resolveAllowlistedFreeTierModel('gemini-3.1-flash-lite').allowlisted, true);
+  assert.equal(resolveAllowlistedFreeTierModel('gemini-3.8-flash').allowlisted, true);
   assert.equal(resolveAllowlistedFreeTierModel('gemini-4-argon').allowlisted, false);
   assert.equal(resolveAllowlistedFreeTierModel('gemini-2.0-flash').allowlisted, false);
 
@@ -796,4 +826,60 @@ test('Scenario 23 (Full 17-Step End-to-End BriefReady Lifecycle & Export Integri
   assert.match(md, new RegExp(SCOPE_READINESS_INDICATOR_NOTE.slice(0, 30)));
   assert.match(txt, /GreenBasket E2E — Project Brief/);
   assert.match(txt, /₹1,20,000 fixed/);
+});
+
+test('Short monetary evidence is exact and approximate short evidence is refused', () => {
+  assert.equal(validateAndLocateQuote('$500','$500',[],true).matchedQuote,'$500');
+  assert.equal(validateAndLocateQuote('USD','usd',[],true).valid,false);
+});
+
+test('Explicit exclusion keeps its evidence and stays outside the delivery scope', () => {
+  const project = analyzeProjectDeterministic({projectName:'Offline',clientName:'Judge',domainTag:'Retail',mode:'deterministic',simulateFailure:false,
+    requestText:'Build a website for local orders. Do not build a mobile app for Phase 1.'});
+  const excluded = project.requirements.find(r => r.description.startsWith('Do not'))!;
+  assert.ok(excluded.evidenceRefs.length);
+  assert.ok(project.finalBrief.outOfScope.some(item => item.sourceEvidenceCode === excluded.code));
+  assert.ok(!project.finalBrief.inScope.some(item => item.sourceEvidenceCode === excluded.code));
+});
+
+test('Locked description survives edits and an exact approved mobile request is existing scope', () => {
+  const project = SYNTHETIC_SCENARIOS[0].createProject();
+  const requirement = project.requirements[0];
+  const original = 'Build a mobile app with offline maps.';
+  const locked = applyLockScopeBaseline({...project,requirements:[{...requirement,status:'confirmed',description:original}]});
+  const edited = applyUpdateRequirement(locked,requirement.id,{description:'Ship only a browser app.'}).project;
+  assert.equal(edited.requirements[0].status,'unclear');
+  assert.equal(edited.requirements[0].provenance,'manual_unverified');
+  assert.deepEqual(edited.requirements[0].evidenceRefs,[]);
+  const baseline = edited.approvedBaseline!;
+  assert.equal(baseline.approvedRequirements![0].description,original);
+  const result = detectScopeCreepDeterministic({projectId:project.id,projectName:project.name,followUpText:original,
+    existingScopeChangeCount:0,mode:'deterministic',approvedBaseline:baseline,existingRequirements:edited.requirements});
+  assert.equal(result.classification,'existing');
+});
+
+test('Identical questions on different requirements both survive ranking', () => {
+  const project = SYNTHETIC_SCENARIOS[0].createProject();
+  const q = project.clarificationQuestions[0];
+  const questions = project.requirements.slice(0,2).map(r => ({...q,id:r.id,linkedRequirementIds:[r.id]}));
+  assert.equal(rankAndDeduplicateQuestions(questions,project.requirements,[]).length,2);
+});
+
+test('Request deadline aborts the provider signal before a late result', async () => {
+  let cancelled = false;
+  const provider = createMockProvider(async req => new Promise((_, reject) => {
+    req.abortSignal!.addEventListener('abort', () => { cancelled = true; reject(new Error('Cancelled fixture')); },{once:true});
+  }));
+  await withServer(provider,{requestTimeoutMs:80}, async base => {
+    const res = await fetch(base+'/api/projects/analyze',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({projectName:'Fixture',requestText:'Create a simple portal for school orders.',mode:'gemini'})});
+    assert.equal(res.status,504);
+    assert.equal(cancelled,true);
+  });
+});
+
+test('Criterion numbers stay unique after removing the middle entry', () => {
+  const project = SYNTHETIC_SCENARIOS[0].createProject();
+  const removed = applyRemoveAcceptanceCriterion(project,project.acceptanceCriteria.find(c => c.code === 'AC-02')!.id);
+  assert.equal(nextCriterionNumber(removed.acceptanceCriteria),4);
 });

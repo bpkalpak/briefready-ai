@@ -1,5 +1,11 @@
 # Automated Test Scenarios Inventory (51 Passing Tests)
 
+## Phase 8A.2 release checkpoint
+
+The existing 51 cases and 10 new cases passed in the corrected 61-case suite. Scenario 17 now checks same-ID alternatives, the critical-question penalty and shared-field ownership. Edge exercised same-ID resets while each of three requests was in flight. Run npm.cmd test, npm.cmd run lint, npm.cmd run build and node tests/browser-smoke.mjs --demo from the project directory.
+
+[Independent findings register and verification](./CODERABBIT_REVIEW_REPORT.md)
+
 ## Restricted public demonstration review - 10 December 2026
 
 **Restricted deterministic demonstration: GO. Full genuine AI production release: NO-GO.**
