@@ -1,3 +1,4 @@
+import { isExplicitExclusion } from '../src/utils/briefReview';
 import type { z } from 'zod';
 import type {
   AcceptanceCriterion,
@@ -162,7 +163,7 @@ function inferCategory(sentence: string): string {
   const s = sentence.toLowerCase();
   if (/pay|card|stripe|razorpay|checkout|budget|₹|\$|claims|tax|currency/.test(s))
     return 'Budget & Payments';
-  if (/week|month|deadline|timeline|launch|date|rush/.test(s)) return 'Timeline & Delivery';
+  if (/\b(?:weeks?|months?|deadlines?|timeline|launch|dates?|rush)\b/.test(s)) return 'Timeline & Delivery';
   if (/login|auth|otp|sign-in|account|security|secure|privacy/.test(s)) return 'Auth & Security';
   if (/admin|staff|baker|dashboard|calendar|portal|manage/.test(s)) return 'Operations & Admin';
   if (/sms|reminder|email|notification|push/.test(s)) return 'Notifications';
@@ -204,7 +205,8 @@ export function analyzeProjectDeterministic(
     const lower = seg.sentence.toLowerCase();
     const matchedVague = VAGUE_TERMS.filter((term) => lower.includes(term));
     const isConditional = /(might also|maybe|if possible|would prefer|actually)/i.test(lower);
-    const isUnclear = matchedVague.length > 0 || isConditional;
+    const unresolved = /\b(?:not (?:yet )?(?:finali[sz]ed|decided|specified|confirmed|defined)|(?:is|are|remain|remains|still) (?:unresolved|undecided|unspecified|pending)|(?:requirements?|scope|budget|timeline|deadline|details?)\s*[:=-]?\s*(?:undecided|unresolved|unspecified|pending|tbd))\b/i.test(lower);
+    const isUnclear = matchedVague.length > 0 || isConditional || unresolved;
     const code = `REQ-${String(idx + 1).padStart(2, '0')}`;
     const reqId = createServerId('req');
 
@@ -233,7 +235,7 @@ export function analyzeProjectDeterministic(
       evidenceRefs: [evidence],
       uncertaintyReason: isUnclear
         ? `Contains ambiguous or conditional phrasing (${
-            matchedVague.length > 0 ? matchedVague.join(', ') : 'tentative add-on'
+            matchedVague.length > 0 ? matchedVague.join(', ') : unresolved ? 'unresolved specification' : 'tentative add-on'
           }) requiring concrete criteria.`
         : undefined,
       updatedAt: nowIso,
@@ -318,7 +320,7 @@ export function analyzeProjectDeterministic(
       prio: 'critical',
     },
     {
-      regex: /(week|month|date|deadline|timeline|launch|friday|q1|q2|q3|q4)/i,
+      regex: /\b(weeks?|months?|dates?|deadline|timeline|launch|friday|q[1-4])\b/i,
       title: 'Target launch date & review milestones',
       cat: 'Timeline & Delivery',
       desc: 'No target launch date or milestone review cadence found in source message.',
@@ -421,13 +423,11 @@ export function analyzeProjectDeterministic(
     code: `Q-${String(idx + 1).padStart(2, '0')}`,
   }));
 
-  const excluded = requirements.filter(r =>
-    /^(?:(?:please |we )?(?:do not|don't|must not)\s+(?:build|include|implement|add|support|provide)|exclude\b|out of scope\b)|\bis (?:excluded|out of scope)\b/i.test(r.description.trim()));
+  const excluded = requirements.filter(r => isExplicitExclusion(r.description));
   const confirmedReqs = requirements.filter(r => r.status === 'confirmed' && !excluded.includes(r));
   const seenCriteriaFingerprints = new Set<string>();
   const acceptanceCriteria: AcceptanceCriterion[] = [];
-  requirements
-    .filter((r) => r.status === 'confirmed' || r.status === 'unclear')
+  confirmedReqs
     .slice(0, 4)
     .forEach((req) => {
       const fp = `${req.code}::${req.title.toLowerCase().trim()}`;
@@ -449,7 +449,7 @@ export function analyzeProjectDeterministic(
     });
 
   const budgetMatch = trimmed.match(/(₹[\d,]+|\$[\d,]+(?:k)?(?:\s*[–-]\s*\$[\d,]+k?)?)/i);
-  const timelineMatch = trimmed.match(/(\d+\s+(?:weeks?|months?|days?)|next month)/i);
+  const timelineMatch = trimmed.match(/\b(?:launch|deliver(?:y)?|deadline|timeline|go live|complete|ship|finish|ready)\b[\s:,-]*(?:(?:target|is|the|site|project|website|app)\s+)*(?:in\s+|within\s+|by\s+)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:weeks?|months?|days?)\b|\b(?:launch|deliver|go live|ship)\s+next month\b/i);
 
   return {
     id: projectId,
@@ -485,18 +485,21 @@ export function analyzeProjectDeterministic(
       objectives: confirmedReqs.slice(0, 4).map((req) => ({
         id: createServerId('obj'),
         text: req.title,
+        derivedFrom: 'title',
         provenance: 'source_backed',
         sourceEvidenceCode: req.code,
       })),
       deliverables: confirmedReqs.slice(0, 4).map((req) => ({
         id: createServerId('del'),
         text: `${req.category}: ${req.title}`,
+        derivedFrom: 'category-title',
         provenance: 'source_backed',
         sourceEvidenceCode: req.code,
       })),
       inScope: confirmedReqs.map((req) => ({
         id: createServerId('in'),
         text: req.title,
+        derivedFrom: 'title',
         provenance: 'source_backed',
         sourceEvidenceCode: req.code,
       })),
@@ -510,9 +513,9 @@ export function analyzeProjectDeterministic(
           provenance: 'deterministic_suggestion',
         },
       ],
-      timeline: timelineMatch ? timelineMatch[0] : 'Pending client confirmation',
+      timeline: timelineMatch ? 'Requested target: ' + timelineMatch[0] : 'Pending client confirmation',
       timelineProvenance: timelineMatch ? 'source_backed' : 'deterministic_suggestion',
-      budget: budgetMatch ? budgetMatch[0] : 'Pending client confirmation',
+      budget: budgetMatch ? budgetMatch[0].replace(/,+$/, '') : 'Pending client confirmation',
       budgetProvenance: budgetMatch ? 'source_backed' : 'deterministic_suggestion',
       dependencies: [
         {

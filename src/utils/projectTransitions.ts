@@ -1,9 +1,11 @@
+import { reviewCriteria } from './briefReview';
 import {
   AcceptanceCriterion,
   ActivityEvent,
   AppPage,
   ApprovedScopeBaseline,
   ClarificationReply,
+  ClarificationQuestion,
   Conflict,
   FinalBriefDocument,
   Project,
@@ -39,6 +41,23 @@ export function appendActivityEvent(
     kind,
   };
   return [event, ...project.activityLog].slice(0, 25);
+}
+
+function questionsForReview(project: Project, requirements: Requirement[], target: Requirement) {
+  const questions = [...project.clarificationQuestions];
+  const active = questions.some(q => q.linkedRequirementIds.includes(target.id) &&
+    (q.status === 'open' || project.proposedChanges.some(c => c.questionId === q.id && c.status === 'pending')));
+  if (target.status !== 'confirmed' && !active) {
+    const number = 1 + Math.max(0, ...questions.map(q => Number(/^Q-(\d+)$/.exec(q.code)?.[1] ?? 0)));
+    const question: ClarificationQuestion = {
+      id: createStableId('cq'), projectId: project.id, code: 'Q-' + String(number).padStart(2, '0'),
+      question: 'What should the agreed scope and acceptance conditions be for "' + target.title + '"?',
+      priority: 'high', category: target.category, status: 'open', linkedRequirementIds: [target.id],
+      impactExplanation: 'Defines ' + target.code + ' before it can be estimated or included in approved scope.',
+    };
+    questions.push(question);
+  }
+  return rankAndDeduplicateQuestions(questions, requirements, project.conflicts);
 }
 
 export function applyUpdateRequirement(
@@ -80,23 +99,19 @@ export function applyUpdateRequirement(
     };
   });
 
-  const targetReq = updatedReqs.find((r) => r.id === reqId);
-  const rerankedQuestions = rankAndDeduplicateQuestions(
-    project.clarificationQuestions,
-    updatedReqs,
-    project.conflicts
-  );
+  const rerankedQuestions = questionsForReview(project, updatedReqs, updatedReqs.find(r => r.id === reqId)!);
 
   return {
     ok: true,
     project: {
       ...project,
       requirements: updatedReqs,
+      acceptanceCriteria: reviewCriteria(project, updatedReqs),
       clarificationQuestions: rerankedQuestions,
       activityLog: appendActivityEvent(
         project,
         'Requirement Editor',
-        `Updated ${targetReq?.code ?? 'requirement'} (${targetReq?.status ?? 'edited'}).`,
+        `Updated ${existing.code} (${nextStatus}).`,
         'workspace',
         'analysis'
       ),
@@ -138,6 +153,7 @@ export function applyAddMissingOrUnclearRequirement(
     project: {
       ...project,
       requirements: nextReqs,
+      clarificationQuestions: questionsForReview(project, nextReqs, newReq),
       activityLog: appendActivityEvent(
         project,
         'Scope Reviewer',
@@ -329,6 +345,7 @@ export function applyAcceptProposedChange(project: Project, changeId: string): T
     project: {
       ...project,
       requirements: updatedReqs,
+      acceptanceCriteria: reviewCriteria(project, updatedReqs),
       finalBrief: updatedBrief,
       conflicts: nextConflicts,
       clarificationQuestions: nextQuestions,
@@ -478,6 +495,7 @@ export function applyUndoProposedChange(project: Project, changeId: string): Tra
     project: {
       ...project,
       requirements: revertedReqs,
+      acceptanceCriteria: reviewCriteria(project, revertedReqs),
       finalBrief: restoredBrief,
       conflicts: nextConflicts,
       clarificationQuestions: nextQuestions,
@@ -585,6 +603,7 @@ export function applyResolveConflict(
     project: {
       ...project,
       requirements: updatedReqs,
+      acceptanceCriteria: reviewCriteria(project, updatedReqs),
       conflicts: nextConflicts,
       clarificationQuestions: nextQuestions,
       activityLog: appendActivityEvent(
@@ -660,6 +679,7 @@ export function applyReopenConflict(project: Project, conflictId: string): Trans
     project: {
       ...project,
       requirements: updatedReqs,
+      acceptanceCriteria: reviewCriteria(project, updatedReqs),
       conflicts: nextConflicts,
       clarificationQuestions: nextQuestions,
       activityLog: appendActivityEvent(
@@ -760,6 +780,7 @@ export function applyDecideScopeChange(
         ...nextBrief.inScope,
         {
           id: `sc_in_${target.id}`,
+          sourceEvidenceCode: code,
           text: `${target.title} (Approved via ${target.code})`,
           provenance: 'source_backed',
         },
@@ -821,11 +842,11 @@ export function applyUndoScopeChangeDecision(
     ...project.finalBrief,
     inScope: project.finalBrief.inScope.filter(
       (item) =>
-        item.id !== `sc_in_${target.id}` && !item.text.includes(`(Approved via ${target.code})`)
+        item.id !== `sc_in_${target.id}`
     ),
     outOfScope: project.finalBrief.outOfScope.filter(
       (item) =>
-        item.id !== `sc_out_${target.id}` && !item.text.includes(`Deferred to Phase 2 (${target.code}):`)
+        item.id !== `sc_out_${target.id}`
     ),
   };
 
@@ -834,6 +855,7 @@ export function applyUndoScopeChangeDecision(
     project: {
       ...project,
       requirements: filteredReqs,
+      acceptanceCriteria: reviewCriteria(project, filteredReqs),
       finalBrief: filteredBrief,
       scopeChanges: project.scopeChanges.map((s) =>
         s.id === scopeChangeId

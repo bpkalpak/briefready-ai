@@ -1,3 +1,4 @@
+import { criterionEligible } from '../utils/briefReview';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { SYNTHETIC_SCENARIOS } from '../data/syntheticFixtures';
 import {
@@ -383,7 +384,7 @@ export const ProjectStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
       updateActiveProject((project) => ({
         ...project,
         acceptanceCriteria: project.acceptanceCriteria.map((ac) =>
-          ac.id === criterionId ? { ...ac, approved: !ac.approved } : ac
+          ac.id === criterionId && criterionEligible(ac, project.requirements) ? { ...ac, approved: !ac.approved } : ac
         ),
       }));
     },
@@ -395,7 +396,8 @@ export const ProjectStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
       updateActiveProject((project) => ({
         ...project,
         acceptanceCriteria: project.acceptanceCriteria.map((ac) =>
-          ac.id === criterionId ? { ...ac, ...updates } : ac
+          ac.id === criterionId && Object.entries(updates).some(([key, value]) => ac[key as keyof AcceptanceCriterion] !== value)
+            ? { ...ac, ...updates, provenance: 'user_authored', approved: false } : ac
         ),
       }));
     },
@@ -429,8 +431,8 @@ export const ProjectStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
           when: input.when.trim(),
           then: input.then.trim(),
           verificationMethod: input.verificationMethod.trim() || 'Manual QA check',
-          provenance: 'synthetic_suggestion',
-          approved: true,
+          provenance: 'user_authored',
+          approved: !input.requirementId || linkedReq?.status === 'confirmed',
         };
         return {
           ...project,

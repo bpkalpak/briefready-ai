@@ -1,3 +1,4 @@
+import { reviewedBrief, clarificationSummary, criterionEligible } from '../utils/briefReview';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -62,7 +63,7 @@ const ProvenanceTag: React.FC<{ provenance: SuggestionProvenance }> = ({
       style={{ color: 'var(--warning)' }}
     >
       <Sparkles className="w-3 h-3" aria-hidden="true" />
-      Suggested / Draft Addition
+      {provenance === 'user_authored' ? 'Human-authored' : 'Suggested / Draft Addition'}
     </span>
   );
 };
@@ -120,7 +121,7 @@ export const FinalBriefPage: React.FC = () => {
 
   const confirmedReqs = activeProject.requirements.filter((r) => r.status === 'confirmed');
   const openQuestions = activeProject.clarificationQuestions.filter((q) => q.status === 'open');
-  const brief = activeProject.finalBrief;
+  const brief = reviewedBrief(activeProject);
 
   const [copyDenied, setCopyDenied] = useState(false);
   const handleCopy = async (mode: 'md' | 'txt') => {
@@ -163,10 +164,10 @@ export const FinalBriefPage: React.FC = () => {
     const item = {
       id: createStableId('item'),
       text: newListItemText.trim(),
-      provenance: 'synthetic_suggestion' as const,
+      provenance: 'user_authored' as const,
     };
     updateFinalBrief({
-      [newListTarget]: [...brief[newListTarget], item],
+      [newListTarget]: [...activeProject.finalBrief[newListTarget], item],
     });
     setNewListItemText('');
   };
@@ -318,7 +319,7 @@ export const FinalBriefPage: React.FC = () => {
                   onClick={() => {
                     updateFinalBrief({
                       overview: overviewDraft,
-                      overviewProvenance: 'synthetic_suggestion',
+                      overviewProvenance: 'user_authored',
                     });
                     setEditingOverview(false);
                   }}
@@ -430,7 +431,7 @@ export const FinalBriefPage: React.FC = () => {
                             ? 'Gemini Draft'
                             : item.provenance === 'deterministic_suggestion'
                             ? 'Fallback Draft'
-                            : 'Suggested'}
+                            : item.provenance === 'user_authored' ? 'Human-authored' : 'Suggested'}
                         </span>
                       </li>
                     ))}
@@ -554,6 +555,7 @@ export const FinalBriefPage: React.FC = () => {
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
+                          disabled={!criterionEligible(ac, activeProject.requirements)}
                           onClick={() => toggleCriterionApproval(ac.id)}
                           className="px-2.5 py-1 rounded-lg font-mono text-[10px] uppercase tracking-[0.06em] font-bold border transition-colors"
                           style={{
@@ -564,7 +566,7 @@ export const FinalBriefPage: React.FC = () => {
                             backgroundColor: ac.approved ? 'var(--success-bg)' : 'var(--panel)',
                           }}
                         >
-                          {ac.approved ? 'Approved Criterion' : 'Approve Criterion'}
+                          {!criterionEligible(ac, activeProject.requirements) ? 'Pending requirement review' : ac.approved ? 'Approved Criterion' : 'Approve Criterion'}
                         </button>
                         <button
                           type="button"
@@ -782,9 +784,9 @@ export const FinalBriefPage: React.FC = () => {
                   onClick={() => {
                     updateFinalBrief({
                       timeline: timelineDraft,
-                      timelineProvenance: 'synthetic_suggestion',
+                      timelineProvenance: 'user_authored',
                       budget: budgetDraft,
-                      budgetProvenance: 'synthetic_suggestion',
+                      budgetProvenance: 'user_authored',
                     });
                     setEditingCommercials(false);
                   }}
@@ -822,11 +824,8 @@ export const FinalBriefPage: React.FC = () => {
             <h2 className="swiss-label text-[var(--ink)]">
               Unresolved Questions ({openQuestions.length})
             </h2>
-            {openQuestions.length === 0 ? (
-              <p className="text-xs" style={{ color: 'var(--success)' }}>
-                All clarification questions have been answered and resolved.
-              </p>
-            ) : (
+            <p className="text-xs text-[var(--ink-muted)]">{clarificationSummary(activeProject)}</p>
+            {openQuestions.length > 0 && (
               <ul className="divide-y divide-[var(--border)] text-xs">
                 {openQuestions.map((q) => (
                   <li key={q.id} className="py-3 first:pt-0 last:pb-0 space-y-1.5">

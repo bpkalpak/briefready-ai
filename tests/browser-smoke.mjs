@@ -92,6 +92,41 @@ browserChecks: try {
     console.log('Page renders',layouts.length,'horizontal overflow cases',layouts.filter(x=>x.overflow>1).length);
   }
   await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  if (process.argv.includes('--correctness')) {
+    assert.equal(health.demoOnly, true);
+    await nav(2);
+    await fill('#project-name-input', 'Phase 8D Synthetic Canteen');
+    await fill('#client-request-textarea', [
+      'We need a mobile-friendly college canteen website where students can browse the daily food menu with prices, place food pre-orders, and view their order status.',
+      'Canteen staff should be able to update menu availability and manage incoming orders.',
+      'Staff sign-in requirements are not yet finalized.',
+      'The project budget is \u20b950,000, and we want to launch within four weeks.',
+    ].join(' '));
+    await click('button[type=submit]');
+    await wait(()=>js("document.body.textContent.includes('Deterministic Fallback (Not Gemini AI)')"));
+    await nav(6);
+    const main = await js("document.querySelector('main').innerText");
+    assert.match(main, /Requested target: launch within four weeks/i);
+    assert.match(main, /requirements needing clarification: REQ-03/i);
+    await btn('Edit');
+    await fill('textarea', 'Phase 8D saved canteen overview.');
+    await btn('Save Overview');
+    await call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:dir});
+    const files = [];
+    for (const ext of ['.md','.txt']) {
+      await btn('Download '+ext);
+      const file = await wait(async () => (await readdir(dir)).find(name => name.endsWith(ext)));
+      files.push(await readFile(path.join(dir,file),'utf8'));
+    }
+    assert.match(files[0], /Project Overview \[Human-authored\]/);
+    assert.match(files[0], /Phase 8D saved canteen overview/);
+    assert.doesNotMatch(files[0], /Staff sign-in requirements are not yet finalized.*Confirmed Source/);
+    assert.match(files[0], /Requirements needing clarification: REQ-03/);
+    assert.equal(files[0].replace(/^#{1,3}\s+/gm,'').replace(/\*\*/g,'').replace(/^>\s+/gm,''), files[1]);
+    assert.deepEqual(errors,[]);
+    console.log('Canteen Final Brief, edited overview, unresolved status, requested timeline and both downloaded files passed');
+    break browserChecks;
+  }
   await nav(2);await fill('#project-name-input','Night School Canteen');await fill('#client-name-input','Synthetic Judge');await fill('#domain-tag-input','Education');
   await fill('#client-request-textarea','Students must pre-order dinner for campus pickup. Use static HTML for the ordering site. We also need a custom websocket for kitchen updates. The budget is undecided.');
   const normalHandler=ws.onmessage;

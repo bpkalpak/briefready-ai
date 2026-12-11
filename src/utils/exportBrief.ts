@@ -1,8 +1,11 @@
+import { reviewedBrief, clarificationSummary, criterionEligible } from './briefReview';
 import { Project, SuggestionProvenance } from '../types/briefready';
 import { calculateScopeReadiness } from './scoring';
 
 function formatProvenanceTag(provenance: SuggestionProvenance): string {
   switch (provenance) {
+    case 'user_authored':
+      return '[Human-authored]';
     case 'source_backed':
       return '[Confirmed Source]';
     case 'gemini_suggestion':
@@ -18,7 +21,7 @@ export function exportProjectBriefAsMarkdown(project: Project): string {
   const score = calculateScopeReadiness(project);
   const confirmedReqs = project.requirements.filter((r) => r.status === 'confirmed');
   const openQuestions = project.clarificationQuestions.filter((q) => q.status === 'open');
-  const brief = project.finalBrief;
+  const brief = reviewedBrief(project);
 
   const lines: string[] = [];
   lines.push(`# ${project.name} — Project Brief`);
@@ -99,9 +102,8 @@ export function exportProjectBriefAsMarkdown(project: Project): string {
   lines.push('');
 
   lines.push('## 9. Unresolved Clarification Questions');
-  if (openQuestions.length === 0) {
-    lines.push('- All clarification questions resolved.');
-  } else {
+  lines.push('- ' + clarificationSummary(project));
+  if (openQuestions.length) {
     openQuestions.forEach((q) => {
       lines.push(
         `- [${q.priority.toUpperCase()}] ${q.code}: ${q.question} (Impact: ${q.impactExplanation})`
@@ -112,7 +114,7 @@ export function exportProjectBriefAsMarkdown(project: Project): string {
 
   lines.push('## 10. Smart Acceptance Criteria');
   project.acceptanceCriteria.forEach((ac) => {
-    const status = ac.approved ? '[Approved]' : formatProvenanceTag(ac.provenance);
+    const status = !criterionEligible(ac, project.requirements) ? '[Blocked pending requirement review]' : ac.approved ? '[Approved]' : formatProvenanceTag(ac.provenance);
     lines.push(
       `- **${ac.code}** ${status} (${ac.requirementCode ?? 'General'}): Given ${ac.given}, when ${ac.when}, then ${ac.then}. Verification: ${ac.verificationMethod}`
     );

@@ -122,3 +122,8 @@ The 23 original numbered scenarios plus the seven cases in tests/phase6-7.test.t
 | 30. Duplicate client requests | Identical intake text creates separate project IDs and independent state. |
 
 Run `npm test` for the automated suite. Run `node tests/browser-smoke.mjs` after a production build for the separate Edge workflow. The completed browser matrix covered 1440×900, 768×1024 and 390×844 in both themes. The canteen exercise verified simulated quota recovery, real fallback analysis, clarification decisions, scope review, draft approval, clipboard, both downloads and project isolation.
+
+
+## Phase 8D local verification
+
+Phase 8D ran all 61 earlier tests and eight canteen regressions, with 69/69 passing. The focused Edge check inspected the on-screen canteen status, edited overview and both actual downloads from the local production build. See [the Phase 8D report](PHASE8D_CORRECTNESS_REPORT.md).

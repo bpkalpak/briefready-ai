@@ -19,7 +19,8 @@ export type SuggestionProvenance =
   | 'source_backed'
   | 'gemini_suggestion'
   | 'deterministic_suggestion'
-  | 'synthetic_suggestion';
+  | 'synthetic_suggestion'
+  | 'user_authored';
 
 export type ClarificationPriority = 'critical' | 'high' | 'medium' | 'low';
 
@@ -196,6 +197,7 @@ export interface AcceptanceCriterion {
 }
 
 export interface BriefListItem {
+  derivedFrom?: 'title' | 'category-title';
   id: string;
   text: string;
   provenance: SuggestionProvenance;

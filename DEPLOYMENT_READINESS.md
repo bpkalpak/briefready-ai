@@ -108,3 +108,8 @@ Use a second terminal to check `Invoke-RestMethod http://localhost:3000/api/heal
 
 [API key setup](https://ai.google.dev/gemini-api/docs/api-key) · [Project billing verification](https://cloud.google.com/billing/docs/how-to/verify-billing-enabled) · [Hydrogen model](https://aistudio.google.com/models/hydrogen) · [Render free services](https://render.com/docs/free)
 
+
+
+## Phase 8D local verification
+
+Phase 8D local restricted demonstration: GO. Currently deployed restricted demonstration: NO-GO on Phase 8C brief correctness. Full genuine AI: NO-GO. A local corrective commit does not change the hosted service. See [the Phase 8D report](PHASE8D_CORRECTNESS_REPORT.md).

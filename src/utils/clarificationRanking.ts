@@ -192,7 +192,7 @@ export function rankAndDeduplicateQuestions(
       const sameTarget =
         kept[idx].linkedRequirementIds.every((id) => item.linkedRequirementIds.includes(id)) &&
         item.linkedRequirementIds.length === kept[idx].linkedRequirementIds.length;
-      return sameTarget && sim >= (item.linkedRequirementIds.length ? 0.45 : 0.68);
+      return item.status === 'open' && kept[idx].status === 'open' && sameTarget && sim >= (item.linkedRequirementIds.length ? 0.45 : 0.68);
     });
 
     if (!isDuplicate) {

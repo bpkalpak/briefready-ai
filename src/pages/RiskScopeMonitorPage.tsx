@@ -1,3 +1,4 @@
+import { clarificationSummary } from '../utils/briefReview';
 import React, { useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -36,7 +37,7 @@ export const RiskScopeMonitorPage: React.FC = () => {
   const [customNotes, setCustomNotes] = useState<Record<string, string>>({});
   const inFlightRef = useRef(false);
 
-  const missingReqs = activeProject.requirements.filter((r) => r.status === 'missing');
+  const missingReqs = activeProject.requirements.filter((r) => r.status !== 'confirmed');
 
   const runFollowUpCheck = async (modeOverride?: RequestedAnalysisMode) => {
     if (!followUpInput.trim() || inFlightRef.current) return;
@@ -173,7 +174,7 @@ export const RiskScopeMonitorPage: React.FC = () => {
           <div className="swiss-card">
             <div className="flex items-center justify-between gap-2 mb-3">
               <h2 className="swiss-label text-[var(--ink)]">
-                Missing Information ({missingReqs.length})
+                Requirements needing clarification ({missingReqs.length})
               </h2>
               <button
                 type="button"
@@ -184,11 +185,8 @@ export const RiskScopeMonitorPage: React.FC = () => {
                 Clarify gaps
               </button>
             </div>
-            {missingReqs.length === 0 ? (
-              <p className="text-xs" style={{ color: 'var(--success)' }}>
-                All required operational and commercial dimensions are captured.
-              </p>
-            ) : (
+            <p className="text-xs text-[var(--ink-muted)]">{clarificationSummary(activeProject)}</p>
+            {missingReqs.length > 0 && (
               <ul className="divide-y divide-[var(--border)] text-xs">
                 {missingReqs.map((m) => (
                   <li key={m.id} className="py-2.5 flex items-center justify-between gap-2">

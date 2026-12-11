@@ -1,3 +1,4 @@
+import { clarificationSummary } from '../utils/briefReview';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -127,6 +128,7 @@ export const ClarificationCenterPage: React.FC = () => {
           <h1 className="font-display text-4xl sm:text-5xl font-semibold tracking-[-0.04em] leading-[0.95] text-[var(--ink)] mt-3">
             Clarification Center
           </h1>
+          <p className="text-xs text-[var(--ink-muted)]">{clarificationSummary(activeProject)}</p>
         </div>
 
         <button

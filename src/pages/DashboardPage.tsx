@@ -1,3 +1,4 @@
+import { clarificationSummary } from '../utils/briefReview';
 import React from 'react';
 import {
   ArrowRight,
@@ -255,13 +256,10 @@ export const DashboardPage: React.FC = () => {
             </button>
           </div>
 
-          {openBlockers.length === 0 ? (
-            <div className="py-10 text-center text-sm text-[var(--ink-muted)]">
-              No high-severity blockers remaining. Ready to review Final Brief.
-            </div>
-          ) : (
-            <div>
-              {openBlockers.slice(0, 5).map((item, idx, arr) => (
+          <p className="text-xs text-[var(--ink-muted)]">{clarificationSummary(activeProject)}</p>
+            {openBlockers.length > 0 && (
+              <div>
+                {openBlockers.slice(0, 5).map((item, idx, arr) => (
                 <div
                   key={item.id}
                   className={`py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${

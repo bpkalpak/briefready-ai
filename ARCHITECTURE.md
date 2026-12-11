@@ -129,3 +129,8 @@ One Express process serves the API and production assets. Development uses Vite 
 Async clarification, scope and criteria callbacks update the project where the request began. Clarification proposals capture the originating requirement version. Source-backed changes use the quote's actual reply offsets. Scoring and exports use the shared calculator. The dashboard now shows every factor.
 
 The SDK is configured for one attempt per request reservation. The per-process daily counter resets when the server restarts, is independent across replicas, and cannot guarantee a financial spending limit. The prepared Render configuration disables live calls with an allowance of zero. See SECURITY_AUDIT.md for the proxy, privacy and budget boundaries.
+
+
+## Phase 8D local verification
+
+The Final Brief and exporters use a shared reviewed-brief projection over stored brief items and current requirements. Requirement transitions invalidate affected criterion approvals. Manual gaps create target-linked clarification questions. Stored human-authored edits and approved baseline snapshots stay separate from this projection. See [the Phase 8D report](PHASE8D_CORRECTNESS_REPORT.md).

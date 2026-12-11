@@ -82,3 +82,8 @@ All seven recorded offline results stand. New live execution evidence for extrac
 | Acceptance criteria | Draft Given/When/Then criteria link to requirements. Edge generated criteria, approved one and exported the edited brief. Live model quality remains unverified. |
 
 The implementation paths in the matrix above correspond to offline verification. No genuine Gemini request was made.
+
+
+## Phase 8D local verification
+
+The Phase 8D offline suite re-exercised all seven innovations and the 17-step domain lifecycle. The additional canteen tests verified downstream brief and approval consistency after edits. No genuine inference was performed. See [the Phase 8D report](PHASE8D_CORRECTNESS_REPORT.md).
