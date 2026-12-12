@@ -20,6 +20,7 @@ export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
 export const VERIFIED_FREE_TIER_MODELS: ReadonlySet<string> = new Set([
   'gemini-4-hydrogen',
   'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
   'gemini-3.1-flash-lite',
 ]);
 
@@ -66,7 +67,7 @@ export function getServerConfig(): ServerConfig {
   // GEMINI_DAILY_REQUEST_LIMIT (or legacy alias GEMINI_DAILY_BUDGET) is strictly a daily request count cap, not financial spend.
   const rawDailyLimit =
     process.env.GEMINI_DAILY_REQUEST_LIMIT ?? process.env.GEMINI_DAILY_BUDGET;
-  const dailyGeminiRequestLimit = rawDailyLimit === undefined ? 250 :
+  const dailyGeminiRequestLimit = rawDailyLimit === undefined ? (process.env.NODE_ENV === 'production' ? 0 : 250) :
     /^\d+$/.test(rawDailyLimit) && Number.isSafeInteger(Number(rawDailyLimit)) ? Number(rawDailyLimit) : 0;
 
   const modelResolution = resolveAllowlistedFreeTierModel(process.env.GEMINI_MODEL);

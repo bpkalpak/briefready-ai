@@ -1,5 +1,47 @@
 # BriefReady AI — final hosted verification
 
+## Phase 11C closed for the connected Windows workflow | 12 December 2026
+
+Four genuine SDK dispatches to `gemini-3.5-flash-lite` produced four provider and application HTTP 200 responses. The ledger recorded the expected model and STOP for each. Analysis took 2648 ms, clarification 705 ms, scope 1058 ms and criteria 773 ms. The sum is 5184 ms, averaging 1296 ms per provider response. These durations exclude local processing and reviewer time.
+
+The previously failing three-sentence canteen intake succeeded on this run. Both core requirements had verified source evidence. The unresolved pickup cutoff had a linked question. The test applied the same review transition used by the UI to accept the 11 AM clarification, locked the reviewed baseline, explicitly approved the iOS delivery-tracking addition and verified the baseline snapshot was preserved. The new criterion linked to the approved requirement and remained a Gemini-generated draft. The production exporters produced ten sections with matching normalized text and the expected evidence, scope and draft markers. Review actions were simulated locally. This run did not click browser controls or download files from Render.
+
+Earlier provider HTTP 503 failures remain evidence of intermittent availability. The hosted deterministic release remains GO at `56c17cada8e880dd7526ddee8319fe999527260e`. Local candidate preparation is GO. Hosted live and general production sign-off remain pending. No fresh inference, remote publication or deployment was performed for this closeout.
+
+
+## Phase 8G closed | 12 December 2026
+
+**Hosted restricted deterministic demonstration: GO. Full genuine AI production: NO-GO.** All essential restricted release gates passed for deployed commit `56c17cada8e880dd7526ddee8319fe999527260e`. Earlier live provider failures remain unresolved.
+
+| Hosted route | Deterministic result | Explicit Gemini result | Evidence |
+|---|---|---|---|
+| `/api/projects/analyze` | 200 deterministic_fallback | 503 API_UNAVAILABLE | Earlier Phase 8G direct check |
+| `/api/clarifications/diff` | 200 deterministic_fallback | 503 API_UNAVAILABLE | Windows closeout |
+| `/api/scope/detect-creep` | 200 deterministic_fallback | 503 API_UNAVAILABLE | Windows closeout |
+| `/api/brief/acceptance-criteria` | 200 deterministic_fallback | 503 API_UNAVAILABLE | Windows closeout |
+
+The project owner ran `node .\build\phase8g-remaining.mjs --hosted` on the connected Windows laptop and supplied the terminal results. The runner reported **PASS 6/6 hosted assertions**. Initial health, each of the three pre-rejection health checks and final health passed with `demoOnly:true`, `geminiConfigured:false` and request allowance **0 used / 0 limit / 0 remaining**. The HTTP 503 responses were the expected application-level denials.
+
+The deterministic validators checked the clarification target, pending approval and exact reply evidence, the scope match against the approved baseline, and linked Given/When/Then draft criteria with human approval still required. Each response passed its deterministic provenance checks.
+
+The earlier hosted canteen run verified all six corrected brief issues. The final brief preserved the accepted staff decision, approved scope, saved overview and two open questions. Both downloaded files contained all ten sections and matched exactly after Markdown normalization. Earlier local evidence includes 69/69 regression tests, seven innovations, TypeScript and the production build. Closeout used the supplied Windows results without repeating those checks.
+
+**Non-blocking limitation.** Rate-limit fairness across two independently authorized networks remains unverified. Phase 8G used zero genuine Gemini calls and incurred ₹0 additional expenditure. Closeout changed documentation only.
+
+## Historical release decisions and verification records
+
+The earlier pending decisions below are retained in chronological context.
+
+
+## Phase 8G decision — 12 December 2026
+
+The live corrected release `56c17cada8e880dd7526ddee8319fe999527260e` passed the targeted canteen workflow and actual Markdown/plain-text download checks. Both downloads preserved the accepted staff clarification, approved scope, reviewed criteria and two open questions. The six earlier brief-correctness issues passed the scenarios detailed in [the Phase 8G report](PHASE8G_HOSTED_VERIFICATION_REPORT.md).
+
+**Hosted restricted demonstration: NO-GO pending the remaining direct security checks.** Restricted health and the explicit analysis rejection passed. Automatic approval review interrupted the direct suite before the clarification, scope and criteria assertions could be verified. **Full genuine AI production: NO-GO.** Phase 8G made zero genuine inference calls and incurred ₹0 additional expenditure.
+
+### Historical deployment evidence
+
+
 11 December 2026 · Phase 8C · Synthetic test data
 
 | Release | Verdict | Basis |

@@ -39,6 +39,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     config.rateLimitWindowMs,
     config.rateLimitMaxRequests
   );
+  const livePeerLimiter = new SlidingWindowRateLimiter(60_000, 4);
+  const liveServiceLimiter = new SlidingWindowRateLimiter(60_000, 8);
   const orchestrator = new BriefOrchestrator(geminiProvider, requestCap);
 
   const app = express();
@@ -70,7 +72,11 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   const enforceRateLimit = (req: Request, res: Response, next: NextFunction): void => {
     if (res.locals.signal.aborted) return;
     const clientIp = req.ip || 'unknown';
-    const decision = rateLimiter.check(clientIp);
+    let decision = rateLimiter.check(clientIp);
+    if (decision.allowed && req.body?.mode !== 'deterministic' && geminiProvider.isAvailable()) {
+      decision = livePeerLimiter.check(clientIp);
+      if (decision.allowed) decision = liveServiceLimiter.check('service');
+    }
     res.setHeader('X-RateLimit-Remaining', String(decision.remaining));
     if (!decision.allowed) {
       res.setHeader('Retry-After', String(decision.retryAfterSeconds));
