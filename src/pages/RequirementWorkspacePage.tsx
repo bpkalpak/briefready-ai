@@ -1,3 +1,4 @@
+import { ShareRequirement } from '../components/ShareRequirement';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -289,6 +290,7 @@ export const RequirementWorkspacePage: React.FC = () => {
                 </p>
               )}
             </div>
+      {selectedRequirement && <ShareRequirement requirement={selectedRequirement} question={activeProject.clarificationQuestions.find(q=>q.linkedRequirementIds.includes(selectedRequirement.id))} />}
             {selectedRequirement && (
               <span
                 className="font-mono text-[11px] font-bold whitespace-nowrap shrink-0"

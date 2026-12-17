@@ -1,4 +1,5 @@
 import { clarificationSummary } from '../utils/briefReview';
+import { ShareRequirement } from '../components/ShareRequirement';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -119,6 +120,7 @@ export const ClarificationCenterPage: React.FC = () => {
 
   return (
     <div className="space-y-8">
+      {activeQuestion && <ShareRequirement requirement={activeProject.requirements.find(r=>activeQuestion.linkedRequirementIds.includes(r.id))} question={activeQuestion} />}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pb-6 border-b border-[var(--border)]">
         <div>

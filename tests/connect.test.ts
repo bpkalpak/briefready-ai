@@ -38,3 +38,17 @@ test('Connect rejects browser-supplied actor fields',async()=>assert.deepEqual(a
 test('Connect denies an unrelated user before issuing the database command',async()=>assert.deepEqual(await check('commands',payload,'Bearer fixture','outsider'),[403,0]));
 test('Connect denies client approvals before issuing the database command',async()=>assert.deepEqual(await check('commands',payload,'Bearer fixture','client'),[403,0]));
 test('Connect forwards a manager decision with the user bearer',async()=>assert.deepEqual(await check('commands',payload,'Bearer fixture','manager'),[200,1]));
+
+test('client can sign off but manager cannot sign for the client',async()=>{
+  const body={...payload,op:'signoff'};
+  assert.deepEqual(await check('commands',body,'Bearer fixture','client'),[200,1]);
+  assert.deepEqual(await check('commands',body,'Bearer fixture','manager'),[403,0]);
+});
+test('only the manager can revoke an invitation',async()=>{
+  const body={...payload,op:'revoke',data:{invitation:p}};
+  assert.deepEqual(await check('commands',body,'Bearer fixture','client'),[403,0]);
+  assert.deepEqual(await check('commands',body,'Bearer fixture','manager'),[200,1]);
+});
+test('private workspace edits require a manager membership',async()=>{
+  assert.deepEqual(await check('commands',{...payload,op:'save',data:{workspace:{id:p}}},'Bearer fixture','outsider'),[403,0]);
+});

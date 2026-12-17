@@ -1,4 +1,3 @@
-import { ConnectPage } from './pages/ConnectPage';
 import React from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { ProjectStoreProvider, useProjectStore } from './context/ProjectStoreContext';
@@ -10,11 +9,15 @@ import { NewProjectPage } from './pages/NewProjectPage';
 import { RequirementWorkspacePage } from './pages/RequirementWorkspacePage';
 import { RiskScopeMonitorPage } from './pages/RiskScopeMonitorPage';
 
-const ActivePageRouter: React.FC = () => {
+const ConnectPage = React.lazy(async () => ({ default: (await import('./pages/ConnectPage')).ConnectPage }));
+
+type ConnectSummary = {title:string; role:string; revision:number};
+
+const ActivePageRouter = ({onConnectChange}:{onConnectChange:(space:ConnectSummary|null)=>void}) => {
   const { currentPage } = useProjectStore();
 
   switch (currentPage) {
-    case 'connect': return <ConnectPage />;
+    case 'connect': return <React.Suspense fallback={<p role="status">Loading Client Portal…</p>}><ConnectPage onSpaceChange={onConnectChange} /></React.Suspense>;
     case 'dashboard':
       return <DashboardPage />;
     case 'new-project':
@@ -35,10 +38,11 @@ const ActivePageRouter: React.FC = () => {
 };
 
 export default function App() {
+  const [connectSpace,setConnectSpace] = React.useState<ConnectSummary|null>(null);
   return (
     <ProjectStoreProvider>
-      <AppShell>
-        <ActivePageRouter />
+      <AppShell connectSpace={connectSpace}>
+        <ActivePageRouter onConnectChange={setConnectSpace} />
       </AppShell>
     </ProjectStoreProvider>
   );

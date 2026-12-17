@@ -115,13 +115,14 @@ function buildInitialProjects(): Project[] {
   return [SYNTHETIC_SCENARIOS[0].createProject()];
 }
 
-export const ProjectStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [projects, setProjects] = useState<Project[]>(buildInitialProjects);
-  const [activeProjectId, setActiveProjectId] = useState<string>(() => 'proj_bakery_demo');
-  const [currentPage, setCurrentPage] = useState<AppPage>(() => typeof window !== 'undefined' && window.location.hash === '#connect' ? 'connect' : 'dashboard');
+export const ProjectStoreProvider: React.FC<{ children: React.ReactNode; initialProject?:Project }> = ({ children, initialProject }) => {
+  const [projects, setProjects] = useState<Project[]>(()=>initialProject ? [initialProject] : buildInitialProjects());
+  const [activeProjectId, setActiveProjectId] = useState<string>(() => initialProject?.id ?? 'proj_bakery_demo');
+  const [currentPage, setCurrentPage] = useState<AppPage>(() => initialProject ? 'workspace' : typeof window !== 'undefined' && /^#connect(?:$|\?invite=[0-9a-f]{64}$)/.test(window.location.hash) ? 'connect' : 'dashboard');
   useEffect(() => {
-    if (currentPage === 'connect') window.history.replaceState(null, '', '#connect');
-    else if (window.location.hash === '#connect') window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    if(initialProject) return;
+    if (currentPage === 'connect' && !window.location.hash.startsWith('#connect')) window.history.replaceState(null, '', '#connect');
+    else if (currentPage !== 'connect' && window.location.hash.startsWith('#connect')) window.history.replaceState(null, '', window.location.pathname + window.location.search);
   }, [currentPage]);
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [selectedRequirementId, setSelectedRequirementId] = useState<string | null>(null);
@@ -149,6 +150,7 @@ export const ProjectStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
   }, [refreshBackendHealth]);
 
   useEffect(() => {
+    if(initialProject) return;
     const root = document.documentElement;
     if (theme === 'dark') {
       root.classList.add('dark');

@@ -53,7 +53,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   const standardBody = express.json({ limit: '64kb' });
   const requirementBody = express.json({ limit: '3mb' });
   app.use('/api', (req, res, next) => {
-    const bulk = ['/scope/detect-creep', '/brief/acceptance-criteria'].includes(req.path);
+    const bulk = ['/connect/commands', '/scope/detect-creep', '/brief/acceptance-criteria'].includes(req.path);
     (bulk ? requirementBody : standardBody)(req, res, next);
   });
 

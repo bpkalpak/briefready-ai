@@ -7,14 +7,19 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const token = z.string().regex(/^[0-9a-f]{64}$/);
 const common = { request_id: uuid };
 const existing = { ...common, p: uuid, expected: z.number().int().positive() };
+const workspace = z.record(z.string(), z.unknown());
+const requirement = z.object({id:text(160),projectId:text(160),title:text(240),description:text(4000),questionId:text(160)}).strict();
 const packet = z.object({ packet: uuid }).strict();
 const command = z.discriminatedUnion('op', [
   z.object({ ...common, op: z.literal('create'), data: z.object({ title: text(120) }).strict() }).strict(),
   z.object({ ...common, op: z.literal('redeem'), data: z.object({ token }).strict() }).strict(),
   z.object({ ...existing, op: z.literal('invite'), data: z.object({ email: z.email().max(254), token }).strict() }).strict(),
-  z.object({ ...existing, op: z.literal('publish'), data: z.object({ recipient: uuid, question: text(1000), evidence: text(4000) }).strict() }).strict(),
+  z.object({ ...existing, op: z.literal('publish'), data: z.object({ recipient: uuid, question: text(1000), evidence: text(4000), requirement: requirement.optional(), workspace: workspace.optional() }).strict() }).strict(),
   z.object({ ...existing, op: z.literal('respond'), data: z.object({ packet: uuid, reply: text(4000) }).strict() }).strict(),
-  z.object({ ...existing, op: z.literal('approve'), data: packet }).strict(),
+  z.object({ ...existing, op:z.literal('save'), data:z.object({workspace}).strict() }).strict(),
+  z.object({ ...existing, op: z.literal('revoke'), data: z.object({invitation:uuid}).strict() }).strict(),
+  z.object({ ...existing, op: z.literal('signoff'), data: packet }).strict(),
+  z.object({ ...existing, op: z.literal('approve'), data: packet.extend({workspace:workspace.optional()}) }).strict(),
   z.object({ ...existing, op: z.literal('reject'), data: packet }).strict()
 ]);
 const credentials = z.object({ email: z.email().max(254), password: z.string().min(1).max(256) }).strict();
@@ -64,7 +69,7 @@ export function connectRouter() {
           const access=await call('/rest/v1/rpc/br_space',{p:parsed.data.p},bearer);
           if(!access.ok){res.status(access.status===403?403:503).json({error:'Workspace access unavailable.'});return;}
           const member=await access.json();
-          const required=parsed.data.op==='respond'?'client':'manager';
+          const required=['respond','signoff'].includes(parsed.data.op)?'client':'manager';
           if(member.role!==required){res.status(403).json({error:'This action requires the '+required+' role.'});return;}
         }
         rpc='br_command'; args={p:null,expected:null,...parsed.data};

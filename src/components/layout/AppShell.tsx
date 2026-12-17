@@ -54,7 +54,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'demos', label: 'Demo Workspace', icon: FlaskConical },
 ];
 
-export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const AppShell: React.FC<{ children: React.ReactNode; connectSpace:{title:string; role:string; revision:number}|null }> = ({ children, connectSpace }) => {
   const {
     projects,
     activeProject,
@@ -70,6 +70,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const inPortal = currentPage === 'connect';
   const readiness = calculateScopeReadiness(activeProject);
   const currentNav = NAV_ITEMS.find((n) => n.id === currentPage) ?? NAV_ITEMS[0];
 
@@ -150,7 +151,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </div>
 
         {/* Active Project Selector inside Sidebar */}
-        {!collapsed && (
+        {inPortal && !collapsed && connectSpace && <div className="px-7 pt-6 pb-5">{connectSpace.title}</div>}
+        {!inPortal && !collapsed && (
           <div className="px-7 pt-6 pb-5 border-b border-[var(--border)]">
             <label htmlFor="sidebar-project-select" className="swiss-label block mb-2">
               Project Selection
@@ -182,7 +184,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           {NAV_ITEMS.map((item, idx) => {
             const Icon = item.icon;
             const isActive = currentPage === item.id;
-            const count = item.badgeCount ? item.badgeCount(activeProject) : null;
+            const count = !inPortal && item.badgeCount ? item.badgeCount(activeProject) : null;
             return (
               <button
                 key={item.id}
@@ -268,7 +270,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
             <nav aria-label="Breadcrumb" className="flex items-center gap-2.5 min-w-0">
               <span className="swiss-label truncate max-w-[140px] sm:max-w-[260px]">
-                {activeProject.name}
+                {inPortal ? connectSpace?.title ?? 'BriefReady Connect' : activeProject.name}
               </span>
               <span className="swiss-label opacity-40" aria-hidden="true">
                 /
@@ -279,7 +281,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </nav>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          {!inPortal && <div className="flex items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={() => handleSelectPage('new-project')}
@@ -288,7 +290,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Start New Project</span>
             </button>
-          </div>
+          </div>}
         </header>
 
         {/* Viewport */}
@@ -296,7 +298,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <div>{children}</div>
 
           {/* Grounded Footer */}
-          <footer className="mt-12 pt-5 border-t border-[var(--border)] flex flex-wrap justify-between items-center gap-4">
+          {inPortal && connectSpace && <footer className="mt-12 pt-5 border-t swiss-label">{connectSpace.role} · Revision {connectSpace.revision}</footer>}
+          {!inPortal && <footer className="mt-12 pt-5 border-t border-[var(--border)] flex flex-wrap justify-between items-center gap-4">
             <div className="swiss-label">
               Baseline {activeProject.approvedBaseline?.version ?? 'v1.0-Draft'} · {activeProject.clientName}
             </div>
@@ -310,7 +313,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 Final Brief →
               </button>
             </div>
-          </footer>
+          </footer>}
         </main>
       </div>
     </div>

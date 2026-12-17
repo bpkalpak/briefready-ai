@@ -63,7 +63,8 @@ async function main(){
    const replies=await Promise.all([cmd(client,answer),cmd(client,answer)]);
    assert.deepEqual(replies.map(r=>r.status),[200,200]);
    stage='Express and direct database authorization';
-   const approve=newCmd('approve',{packet},{p,expected:5});
+   assert.equal((await cmd(client,newCmd('signoff',{packet},{p,expected:5}))).status,200);
+   const approve=newCmd('approve',{packet},{p,expected:6});
    for(const key of [outsider,client]){
      assert.equal((await cmd(key,approve)).status,403);
      assert.equal((await direct(key,'br_command',approve)).status,403);
@@ -77,7 +78,7 @@ async function main(){
    for(let i=0;i<2;i++){
      const fresh=await request(base+'signin',null,accounts[i]);assert.equal(fresh.status,200);
      const result=await get(fresh.data.access_token);assert.equal(result.status,200);
-     assert.equal(result.data.revision,6);
+     assert.equal(result.data.revision,7);
      assert.equal(result.data.packets[0].reply,answer.data.reply);
      assert.equal(result.data.packets[0].state,'approved');
      assert.equal(result.data.history.filter(e=>e.action==='approve').length,1);
