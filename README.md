@@ -1,5 +1,11 @@
 # BriefReady AI
 
+## Round 3 Client Portal
+
+Open **Client Portal** from the navigation or visit `/#connect`. With the existing Supabase project configured, a manager can invite a confirmed client, publish a source excerpt and clarification, review the reply, and approve or reject it. The client sees the questions shared with their account. Use **Refresh project** to load the other person's latest changes.
+
+The current Phase 13 suite passes 80/80. The Windows three-account verification passed. The two-session Chrome walkthrough reached revision 9. Phase 13 is accepted. Duplicate publication and the outsider empty state passed the final browser checks. See [Phase 13 setup, evidence and walkthrough](./PHASE13_FOUNDATION.md). The release checkpoints below describe earlier versions.
+
 ## Phase 8A.2 release checkpoint
 
 The restricted deterministic demonstration passed the corrected 61-test suite, TypeScript, the Vite 8.4.1 production build and the focused Edge judge workflow. All seven innovations work offline. The full genuine Gemini release remains NO-GO after the historical provider failures. The development and review budget remains ₹0.

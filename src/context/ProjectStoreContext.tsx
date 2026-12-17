@@ -118,7 +118,11 @@ function buildInitialProjects(): Project[] {
 export const ProjectStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [projects, setProjects] = useState<Project[]>(buildInitialProjects);
   const [activeProjectId, setActiveProjectId] = useState<string>(() => 'proj_bakery_demo');
-  const [currentPage, setCurrentPage] = useState<AppPage>('dashboard');
+  const [currentPage, setCurrentPage] = useState<AppPage>(() => typeof window !== 'undefined' && window.location.hash === '#connect' ? 'connect' : 'dashboard');
+  useEffect(() => {
+    if (currentPage === 'connect') window.history.replaceState(null, '', '#connect');
+    else if (window.location.hash === '#connect') window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }, [currentPage]);
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [selectedRequirementId, setSelectedRequirementId] = useState<string | null>(null);
   const [backendHealth, setBackendHealth] = useState<BackendHealthStatus>({

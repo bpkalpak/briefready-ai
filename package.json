@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "verify:phase13": "tsx tests/phase13-live.mjs"
   },
   "dependencies": {
     "tsx": "^4.21.0",

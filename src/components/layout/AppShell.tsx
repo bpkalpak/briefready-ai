@@ -50,6 +50,7 @@ const NAV_ITEMS: NavItem[] = [
         p.scopeChanges.filter((s) => s.decision === 'pending').length || null,
   },
   { id: 'final-brief', label: 'Final Brief', icon: FileCheck2 },
+  { id: 'connect', label: 'Client Portal', icon: MessageSquareQuote },
   { id: 'demos', label: 'Demo Workspace', icon: FlaskConical },
 ];
 

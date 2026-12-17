@@ -1,3 +1,4 @@
+import { ConnectPage } from './pages/ConnectPage';
 import React from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { ProjectStoreProvider, useProjectStore } from './context/ProjectStoreContext';
@@ -13,6 +14,7 @@ const ActivePageRouter: React.FC = () => {
   const { currentPage } = useProjectStore();
 
   switch (currentPage) {
+    case 'connect': return <ConnectPage />;
     case 'dashboard':
       return <DashboardPage />;
     case 'new-project':

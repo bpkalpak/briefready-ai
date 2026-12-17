@@ -5,6 +5,7 @@ export type AppPage =
   | 'clarifications'
   | 'risk-monitor'
   | 'final-brief'
+  | 'connect'
   | 'demos';
 
 export type RequirementStatus = 'confirmed' | 'unclear' | 'missing';

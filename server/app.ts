@@ -1,3 +1,4 @@
+import { connectRouter } from './connect.ts';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { getServerConfig, type ServerConfig } from './config.ts';
 import { createLiveGeminiProvider, GeminiGatewayError, type GeminiProvider } from './geminiClient.ts';
@@ -91,6 +92,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     }
     next();
   };
+
+  app.use('/api/connect', connectRouter());
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
