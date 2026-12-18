@@ -3,9 +3,9 @@ import { AppShell } from './components/layout/AppShell';
 import { ProjectStoreProvider, useProjectStore } from './context/ProjectStoreContext';
 import { ClarificationCenterPage } from './pages/ClarificationCenterPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { DemoWorkspacePage } from './pages/DemoWorkspacePage';
+const DemoWorkspacePage = React.lazy(async () => ({ default: (await import('./pages/DemoWorkspacePage')).DemoWorkspacePage }));
 import { FinalBriefPage } from './pages/FinalBriefPage';
-import { NewProjectPage } from './pages/NewProjectPage';
+const NewProjectPage = React.lazy(async () => ({ default: (await import('./pages/NewProjectPage')).NewProjectPage }));
 import { RequirementWorkspacePage } from './pages/RequirementWorkspacePage';
 import { RiskScopeMonitorPage } from './pages/RiskScopeMonitorPage';
 
@@ -42,7 +42,9 @@ export default function App() {
   return (
     <ProjectStoreProvider>
       <AppShell connectSpace={connectSpace}>
-        <ActivePageRouter onConnectChange={setConnectSpace} />
+        <React.Suspense fallback={<p role="status">Loading workspace…</p>}>
+          <ActivePageRouter onConnectChange={setConnectSpace} />
+        </React.Suspense>
       </AppShell>
     </ProjectStoreProvider>
   );

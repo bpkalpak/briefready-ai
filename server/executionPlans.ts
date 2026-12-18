@@ -3,6 +3,13 @@ import {z} from 'zod';
 import {planInput,generatePlan,affectedRequirements} from '../src/utils/executionPlan.ts';
 import type {GeminiProvider} from './geminiClient.ts';
 
+export async function suggestPlanTasks(provider:GeminiProvider,input:ReturnType<typeof planInput>,signal:AbortSignal){
+      const raw=await provider.generateStructuredJson({systemInstruction:'Suggest one actionable implementation task per supplied requirement. Preserve IDs. No commitments or new scope.',userPrompt:JSON.stringify(input.requirements.map(({id,title,description})=>({id,title,description}))),responseSchema:{type:'ARRAY',items:{type:'OBJECT',properties:{id:{type:'STRING'},text:{type:'STRING'}},required:['id','text']}},abortSignal:signal});
+      const rows=z.array(z.object({id:z.string(),text:z.string().trim().min(1).max(1500)}).strict()).length(input.requirements.length).parse(raw);
+      if(!input.requirements.every(r=>rows.some(x=>x.id===r.id)))throw Error();
+      return Object.fromEntries(rows.map(x=>['task/'+x.id,{text:x.text}]));
+}
+
 const cmd=z.object({p:z.uuid(),op:z.enum(['read','generate','edit','approve']),rev:z.number().int().positive().optional(),expected:z.number().int().nonnegative().optional(),rid:z.uuid().optional(),mode:z.enum(['deterministic','assisted']).optional(),id:z.string().max(400).optional(),patch:z.object({text:z.string().trim().min(1).max(1500).optional(),review:z.enum(['approved','rejected','suggested']).optional(),status:z.enum(['To Do','In Progress','Blocked','Done']).optional()}).strict().optional()}).strict();
 export function planRouter(provider:GeminiProvider,reserve:()=>boolean){
  const router=express.Router();
@@ -27,10 +34,7 @@ export function planRouter(provider:GeminiProvider,reserve:()=>boolean){
     if(c.mode==='assisted'){
      provenance='deterministic_recovery';
      if(provider.isAvailable()&&reserve())try{
-      const raw=await provider.generateStructuredJson({systemInstruction:'Suggest one actionable implementation task per supplied requirement. Preserve IDs. No commitments or new scope.',userPrompt:JSON.stringify(input.requirements.map(({id,title,description})=>({id,title,description}))),responseSchema:{type:'ARRAY',items:{type:'OBJECT',properties:{id:{type:'STRING'},text:{type:'STRING'}},required:['id','text']}},abortSignal:res.locals.signal});
-      const rows=z.array(z.object({id:z.string(),text:z.string().trim().min(1).max(1500)}).strict()).length(input.requirements.length).parse(raw);
-      if(!input.requirements.every(r=>rows.some(x=>x.id===r.id)))throw Error();
-      edits=Object.fromEntries(rows.map(x=>['task/'+x.id,{text:x.text}]));provenance='gemini_assisted';
+      edits=await suggestPlanTasks(provider,input,res.locals.signal);provenance='gemini_assisted';
      }catch{ /* Fully deterministic recovery retains source identifiers. */ }
     }
     data={provenance,edits};

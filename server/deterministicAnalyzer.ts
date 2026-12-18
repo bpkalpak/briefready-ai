@@ -555,7 +555,7 @@ export function generateClarificationDiffDeterministic(
   const isDeferring = /(phase 2|defer|postpone|exclude|out of scope|keep.*simple|stick to)/i.test(
     replyText
   );
-  const contradicts = /(contradict|actually no|ignore earlier|instead of|cancel)/i.test(replyText);
+  const contradicts = /(contradict|actually no|ignore earlier|instead of (?:the |our )?(?:previous|original|agreed|approved)|cancel)/i.test(replyText);
 
   const budgetMatch = replyText.match(/(₹[\d,]+|\$[\d,]+k?)/i);
   const timelineMatch = replyText.match(
