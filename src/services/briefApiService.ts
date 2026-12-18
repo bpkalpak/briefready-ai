@@ -8,6 +8,7 @@ import {
   ProposedChange,
   ScopeChange,
 } from '../types/briefready';
+import type { Dependency } from '../utils/dependencyGraph';
 
 export type RequestedAnalysisMode = 'auto' | 'gemini' | 'deterministic';
 
@@ -59,6 +60,11 @@ export interface DetectScopeCreepResponse {
 
 export interface GenerateCriteriaResponse {
   criteria: AcceptanceCriterion[];
+  meta: ServiceMetadata;
+}
+
+export interface SuggestDependenciesResponse {
+  dependencies: Dependency[];
   meta: ServiceMetadata;
 }
 
@@ -245,16 +251,34 @@ const CriteriaResponseSchema = z.object({
   meta: ServiceMetaSchema,
 });
 
+const DependencySuggestionsResponseSchema = z.object({
+  dependencies: z.array(
+    z.object({
+      spaceId: z.string(),
+      from: z.string(),
+      to: z.string(),
+      kind: z.enum(['prerequisite', 'data', 'constraint']),
+      explanation: z.string(),
+      uncertainty: z.string(),
+      evidence: z.string(),
+      origin: z.enum(['manual', 'deterministic', 'gemini']),
+      status: z.enum(['proposed', 'approved', 'rejected']),
+    })
+  ),
+  meta: ServiceMetaSchema,
+});
+
 async function postJson<T>(
   url: string,
   payload: unknown,
-  schema: z.ZodType<T>
+  schema: z.ZodType<T>,
+  extraHeaders?: Record<string, string>
 ): Promise<T> {
   let response: Response;
   try {
     response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(extraHeaders ?? {}) },
       body: JSON.stringify(payload),
     });
   } catch {
@@ -476,6 +500,55 @@ export const briefApiService = {
 
     return {
       criteria: validated.criteria as AcceptanceCriterion[],
+      meta: validated.meta,
+    };
+  },
+
+  async suggestDependencies(
+    options:
+      | { collaborative: true; spaceId: string; sessionToken: string; mode?: RequestedAnalysisMode }
+      | { collaborative?: false; spaceId: string; project: Project; mode?: RequestedAnalysisMode }
+  ): Promise<SuggestDependenciesResponse> {
+    if (options.collaborative) {
+      const validated = await postJson(
+        '/api/dependencies/suggest',
+        {
+          collaborative: true,
+          spaceId: options.spaceId,
+          mode: options.mode ?? 'auto',
+        },
+        DependencySuggestionsResponseSchema,
+        { Authorization: `Bearer ${options.sessionToken}` }
+      );
+      return {
+        dependencies: validated.dependencies as Dependency[],
+        meta: validated.meta,
+      };
+    }
+
+    const validated = await postJson(
+      '/api/dependencies/suggest',
+      {
+        collaborative: false,
+        spaceId: options.spaceId,
+        project: {
+          id: options.project.id,
+          name: options.project.name,
+          sourceMessages: options.project.sourceMessages,
+          requirements: options.project.requirements,
+          clarificationQuestions: options.project.clarificationQuestions,
+          clarificationReplies: options.project.clarificationReplies,
+          conflicts: options.project.conflicts,
+          scopeChanges: options.project.scopeChanges,
+          dependencies: options.project.dependencies,
+        },
+        mode: options.mode ?? 'auto',
+      },
+      DependencySuggestionsResponseSchema
+    );
+
+    return {
+      dependencies: validated.dependencies as Dependency[],
       meta: validated.meta,
     };
   },

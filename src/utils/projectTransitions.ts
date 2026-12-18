@@ -1,5 +1,11 @@
 import { reviewCriteria } from './briefReview';
 import {
+  containsInventedNumericEstimate,
+  type Dependency,
+  dependencyEdgeKey,
+  validEvidence,
+} from './dependencyGraph';
+import {
   AcceptanceCriterion,
   ActivityEvent,
   AppPage,
@@ -107,6 +113,7 @@ export function applyUpdateRequirement(
       ...project,
       requirements: updatedReqs,
       acceptanceCriteria: reviewCriteria(project, updatedReqs),
+      dependencies: reviewDependencies(project, updatedReqs),
       clarificationQuestions: rerankedQuestions,
       activityLog: appendActivityEvent(
         project,
@@ -496,6 +503,7 @@ export function applyUndoProposedChange(project: Project, changeId: string): Tra
       ...project,
       requirements: revertedReqs,
       acceptanceCriteria: reviewCriteria(project, revertedReqs),
+      dependencies: reviewDependencies(project, revertedReqs),
       finalBrief: restoredBrief,
       conflicts: nextConflicts,
       clarificationQuestions: nextQuestions,
@@ -604,6 +612,7 @@ export function applyResolveConflict(
       ...project,
       requirements: updatedReqs,
       acceptanceCriteria: reviewCriteria(project, updatedReqs),
+      dependencies: reviewDependencies(project, updatedReqs),
       conflicts: nextConflicts,
       clarificationQuestions: nextQuestions,
       activityLog: appendActivityEvent(
@@ -680,6 +689,7 @@ export function applyReopenConflict(project: Project, conflictId: string): Trans
       ...project,
       requirements: updatedReqs,
       acceptanceCriteria: reviewCriteria(project, updatedReqs),
+      dependencies: reviewDependencies(project, updatedReqs),
       conflicts: nextConflicts,
       clarificationQuestions: nextQuestions,
       activityLog: appendActivityEvent(
@@ -856,6 +866,7 @@ export function applyUndoScopeChangeDecision(
       ...project,
       requirements: filteredReqs,
       acceptanceCriteria: reviewCriteria(project, filteredReqs),
+      dependencies: reviewDependencies(project, filteredReqs),
       finalBrief: filteredBrief,
       scopeChanges: project.scopeChanges.map((s) =>
         s.id === scopeChangeId
@@ -891,4 +902,260 @@ export function applyRemoveAcceptanceCriterion(project: Project, criterionId: st
 
 export function nextCriterionNumber(criteria: AcceptanceCriterion[]) {
   return criteria.reduce((highest, item) => Math.max(highest, Number(/^AC-(\d+)$/.exec(item.code)?.[1] ?? 0)), 0) + 1;
+}
+
+export function reviewDependencies(project: Project, requirements: Requirement[]): Dependency[] | undefined {
+  if (!project.dependencies) return undefined;
+  const candidateProject: Project = { ...project, requirements };
+  const reqById = new Map(requirements.map((r) => [r.id, r]));
+  return project.dependencies.map((edge) => {
+    if (edge.status !== 'approved') return edge;
+    const fromReq = reqById.get(edge.from);
+    const toReq = reqById.get(edge.to);
+    if (
+      fromReq?.status === 'confirmed' &&
+      toReq?.status === 'confirmed' &&
+      validEvidence(candidateProject, edge.from, edge.to, edge.evidence)
+    ) {
+      return edge;
+    }
+    return { ...edge, status: 'proposed', reviewedAt: undefined, reviewedBy: undefined };
+  });
+}
+
+export function applyProposeDependency(
+  project: Project,
+  input: {
+    spaceId: string;
+    from: string;
+    to: string;
+    kind: Dependency['kind'];
+    explanation: string;
+    uncertainty: string;
+    evidence: string;
+    origin: Dependency['origin'];
+  }
+): TransitionResult {
+  const spaceId = input.spaceId.trim();
+  if (!spaceId) {
+    return { project, ok: false, error: 'Project scope identifier is missing.' };
+  }
+  if (input.from === input.to) {
+    return { project, ok: false, error: 'A requirement cannot depend on itself.' };
+  }
+  const fromReq = project.requirements.find((r) => r.id === input.from);
+  const toReq = project.requirements.find((r) => r.id === input.to);
+  if (!fromReq || !toReq) {
+    return { project, ok: false, error: 'Both source and target requirements must exist in the workspace.' };
+  }
+
+  const explanation = input.explanation.trim();
+  const uncertainty = input.uncertainty.trim();
+  const evidence = input.evidence.trim();
+  if (!explanation || !uncertainty) {
+    return { project, ok: false, error: 'Explanation and uncertainty notes are required.' };
+  }
+
+  const allowedContext = [
+    fromReq.title,
+    fromReq.description,
+    toReq.title,
+    toReq.description,
+    evidence,
+  ];
+  if (
+    containsInventedNumericEstimate(explanation, allowedContext) ||
+    containsInventedNumericEstimate(uncertainty, allowedContext)
+  ) {
+    return {
+      project,
+      ok: false,
+      error: 'Dependency descriptions must not invent cost, effort, or schedule estimates.',
+    };
+  }
+
+  if (!validEvidence(project, input.from, input.to, evidence)) {
+    return {
+      project,
+      ok: false,
+      error: 'Dependency requires an exact verbatim evidence quote from one of the linked requirements.',
+    };
+  }
+
+  const existing = project.dependencies ?? [];
+  const key = dependencyEdgeKey(spaceId, input.from, input.to);
+  if (existing.some((edge) => dependencyEdgeKey(edge.spaceId, edge.from, edge.to) === key)) {
+    return {
+      project,
+      ok: false,
+      error: `A dependency from ${fromReq.code} to ${toReq.code} already exists.`,
+    };
+  }
+
+  const created: Dependency = {
+    spaceId,
+    from: input.from,
+    to: input.to,
+    kind: input.kind,
+    explanation,
+    uncertainty,
+    evidence,
+    origin: input.origin,
+    status: 'proposed',
+    createdAt: new Date().toISOString(),
+  };
+
+  return {
+    ok: true,
+    project: {
+      ...project,
+      dependencies: [...existing, created],
+      activityLog: appendActivityEvent(
+        project,
+        input.origin === 'manual' ? 'Dependency Editor' : 'ImpactGraph AI',
+        `Proposed ${input.kind} dependency ${fromReq.code} -> ${toReq.code} (awaiting approval).`,
+        'workspace',
+        'analysis'
+      ),
+    },
+  };
+}
+
+export function applyAddSuggestedDependencies(
+  project: Project,
+  spaceId: string,
+  suggestions: Dependency[],
+  actorLabel = 'ImpactGraph AI'
+): TransitionResult & { addedCount: number } {
+  const existing = project.dependencies ?? [];
+  const seen = new Set(existing.map((edge) => dependencyEdgeKey(edge.spaceId, edge.from, edge.to)));
+  const additions: Dependency[] = [];
+
+  for (const item of suggestions) {
+    if (item.spaceId !== spaceId || item.from === item.to) continue;
+    const key = dependencyEdgeKey(spaceId, item.from, item.to);
+    if (seen.has(key)) continue;
+    if (!validEvidence(project, item.from, item.to, item.evidence)) continue;
+    const fromReq = project.requirements.find((r) => r.id === item.from);
+    const toReq = project.requirements.find((r) => r.id === item.to);
+    if (!fromReq || !toReq) continue;
+    seen.add(key);
+    additions.push({
+      ...item,
+      status: 'proposed',
+      createdAt: item.createdAt ?? new Date().toISOString(),
+    });
+  }
+
+  if (additions.length === 0) {
+    return {
+      project,
+      ok: false,
+      addedCount: 0,
+      error: 'No new evidence-backed dependency suggestions were found for the current requirements.',
+    };
+  }
+
+  return {
+    ok: true,
+    addedCount: additions.length,
+    project: {
+      ...project,
+      dependencies: [...existing, ...additions],
+      activityLog: appendActivityEvent(
+        project,
+        actorLabel,
+        `Added ${additions.length} evidence-backed dependency suggestion(s) for human review.`,
+        'workspace',
+        'analysis'
+      ),
+    },
+  };
+}
+
+export function applyDecideDependency(
+  project: Project,
+  spaceId: string,
+  from: string,
+  to: string,
+  decision: 'approved' | 'rejected',
+  actor = 'Project Manager'
+): TransitionResult {
+  const existing = project.dependencies ?? [];
+  const target = existing.find((edge) => edge.spaceId === spaceId && edge.from === from && edge.to === to);
+  if (!target) {
+    return { project, ok: false, error: 'Dependency relationship not found in this workspace.' };
+  }
+
+  const fromReq = project.requirements.find((r) => r.id === from);
+  const toReq = project.requirements.find((r) => r.id === to);
+  if (!fromReq || !toReq) {
+    return { project, ok: false, error: 'Referenced requirements are missing from this workspace.' };
+  }
+
+  if (decision === 'approved') {
+    if (fromReq.status !== 'confirmed' || toReq.status !== 'confirmed') {
+      return {
+        project,
+        ok: false,
+        error: `Cannot approve ${fromReq.code} -> ${toReq.code}: both requirements must be Confirmed first.`,
+      };
+    }
+    if (!validEvidence(project, from, to, target.evidence)) {
+      return {
+        project,
+        ok: false,
+        error: `Cannot approve ${fromReq.code} -> ${toReq.code}: evidence quote could not be verified.`,
+      };
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  return {
+    ok: true,
+    project: {
+      ...project,
+      dependencies: existing.map((edge) =>
+        edge.spaceId === spaceId && edge.from === from && edge.to === to
+          ? { ...edge, status: decision, reviewedAt: nowIso, reviewedBy: actor }
+          : edge
+      ),
+      activityLog: appendActivityEvent(
+        project,
+        actor,
+        `${decision === 'approved' ? 'Approved' : 'Rejected'} dependency ${fromReq.code} -> ${toReq.code}.`,
+        'workspace',
+        'analysis'
+      ),
+    },
+  };
+}
+
+export function applyRemoveDependency(
+  project: Project,
+  spaceId: string,
+  from: string,
+  to: string
+): TransitionResult {
+  const existing = project.dependencies ?? [];
+  const target = existing.find((edge) => edge.spaceId === spaceId && edge.from === from && edge.to === to);
+  if (!target) {
+    return { project, ok: false, error: 'Dependency relationship not found.' };
+  }
+  const fromCode = project.requirements.find((r) => r.id === from)?.code ?? from;
+  const toCode = project.requirements.find((r) => r.id === to)?.code ?? to;
+  return {
+    ok: true,
+    project: {
+      ...project,
+      dependencies: existing.filter((edge) => !(edge.spaceId === spaceId && edge.from === from && edge.to === to)),
+      activityLog: appendActivityEvent(
+        project,
+        'Dependency Editor',
+        `Removed dependency ${fromCode} -> ${toCode}.`,
+        'workspace',
+        'analysis'
+      ),
+    },
+  };
 }

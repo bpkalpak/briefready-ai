@@ -21,11 +21,15 @@ import {
   appendActivityEvent,
   applyAcceptProposedChange,
   applyAddMissingOrUnclearRequirement,
+  applyAddSuggestedDependencies,
+  applyDecideDependency,
   applyDecideScopeChange,
   applyLockScopeBaseline,
+  applyProposeDependency,
   applyRecordClarificationReply,
   applyRejectProposedChange,
   applyRemoveAcceptanceCriterion,
+  applyRemoveDependency,
   nextCriterionNumber,
   applyReopenConflict,
   applyResolveConflict,
@@ -34,6 +38,7 @@ import {
   applyUpdateRequirement,
   type TransitionResult,
 } from '../utils/projectTransitions';
+import type { Dependency } from '../utils/dependencyGraph';
 import { createStableId } from '../utils/scoring';
 
 export interface ActionFeedback {
@@ -105,6 +110,19 @@ interface ProjectStoreContextValue {
   generateAdditionalAcceptanceCriteria: (
     mode?: RequestedAnalysisMode
   ) => Promise<ServiceMetadata>;
+  proposeDependency: (input: {
+    spaceId: string;
+    from: string;
+    to: string;
+    kind: Dependency['kind'];
+    explanation: string;
+    uncertainty: string;
+    evidence: string;
+    origin: Dependency['origin'];
+  }) => ActionFeedback & { project?: Project };
+  addSuggestedDependencies: (spaceId: string, suggestions: Dependency[], actorLabel?: string) => ActionFeedback & { addedCount?: number; project?: Project };
+  decideDependency: (spaceId: string, from: string, to: string, decision: 'approved' | 'rejected', actor?: string) => ActionFeedback & { project?: Project };
+  removeDependency: (spaceId: string, from: string, to: string) => ActionFeedback & { project?: Project };
   navigateToEvidence: (requirementId: string) => void;
 }
 
@@ -480,6 +498,79 @@ export const ProjectStoreProvider: React.FC<{ children: React.ReactNode; initial
     [activeProject, updateActiveProject, refreshBackendHealth]
   );
 
+  const proposeDependency = useCallback(
+    (input: {
+      spaceId: string;
+      from: string;
+      to: string;
+      kind: Dependency['kind'];
+      explanation: string;
+      uncertainty: string;
+      evidence: string;
+      origin: Dependency['origin'];
+    }): ActionFeedback & { project?: Project } => {
+      const targetId = activeProjectIdRef.current;
+      const current = projectsRef.current.find((p) => p.id === targetId) ?? projectsRef.current[0];
+      if (!current) return { ok: false, error: 'No active project available.' };
+      const res = applyProposeDependency(current, input);
+      if (res.ok) {
+        setProjects((prev) => prev.map((proj) => (proj.id === targetId ? res.project : proj)));
+        return { ok: true, project: res.project };
+      }
+      return { ok: false, error: res.error };
+    },
+    []
+  );
+
+  const addSuggestedDependencies = useCallback(
+    (spaceId: string, suggestions: Dependency[], actorLabel?: string): ActionFeedback & { addedCount?: number; project?: Project } => {
+      const targetId = activeProjectIdRef.current;
+      const current = projectsRef.current.find((p) => p.id === targetId) ?? projectsRef.current[0];
+      if (!current) {
+        return { ok: false, error: 'No active project available.' };
+      }
+      const res = applyAddSuggestedDependencies(current, spaceId, suggestions, actorLabel);
+      if (res.ok) {
+        setProjects((prev) =>
+          prev.map((proj) => (proj.id === targetId ? res.project : proj))
+        );
+        return { ok: true, addedCount: res.addedCount, project: res.project };
+      }
+      return { ok: false, error: res.error, addedCount: res.addedCount };
+    },
+    []
+  );
+
+  const decideDependency = useCallback(
+    (spaceId: string, from: string, to: string, decision: 'approved' | 'rejected', actor?: string): ActionFeedback & { project?: Project } => {
+      const targetId = activeProjectIdRef.current;
+      const current = projectsRef.current.find((p) => p.id === targetId) ?? projectsRef.current[0];
+      if (!current) return { ok: false, error: 'No active project available.' };
+      const res = applyDecideDependency(current, spaceId, from, to, decision, actor);
+      if (res.ok) {
+        setProjects((prev) => prev.map((proj) => (proj.id === targetId ? res.project : proj)));
+        return { ok: true, project: res.project };
+      }
+      return { ok: false, error: res.error };
+    },
+    []
+  );
+
+  const removeDependency = useCallback(
+    (spaceId: string, from: string, to: string): ActionFeedback & { project?: Project } => {
+      const targetId = activeProjectIdRef.current;
+      const current = projectsRef.current.find((p) => p.id === targetId) ?? projectsRef.current[0];
+      if (!current) return { ok: false, error: 'No active project available.' };
+      const res = applyRemoveDependency(current, spaceId, from, to);
+      if (res.ok) {
+        setProjects((prev) => prev.map((proj) => (proj.id === targetId ? res.project : proj)));
+        return { ok: true, project: res.project };
+      }
+      return { ok: false, error: res.error };
+    },
+    []
+  );
+
   const navigateToEvidence = useCallback((requirementId: string) => {
     setSelectedRequirementId(requirementId);
     setCurrentPage('workspace');
@@ -518,6 +609,10 @@ export const ProjectStoreProvider: React.FC<{ children: React.ReactNode; initial
     removeAcceptanceCriterion,
     addAcceptanceCriterion,
     generateAdditionalAcceptanceCriteria,
+    proposeDependency,
+    addSuggestedDependencies,
+    decideDependency,
+    removeDependency,
     navigateToEvidence,
   };
 

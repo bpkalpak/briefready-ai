@@ -99,6 +99,88 @@ export const AcceptanceCriteriaRequestSchema = z.object({
   mode: AnalysisModeSchema.optional().default('auto'),
 });
 
+const DependencyEvidenceRefSchema = z.object({
+  id: z.string().max(160),
+  sourceMessageId: z.string().max(160),
+  quote: z.string().max(4000),
+  startOffset: z.number().int().min(0),
+  endOffset: z.number().int().min(0),
+  confidenceLabel: z.enum(['exact_quote', 'clarification_quote', 'inferred_gap']),
+});
+
+const DependencyRequirementInputSchema = z.object({
+  id: z.string().trim().min(1).max(160),
+  projectId: z.string().max(160),
+  code: z.string().trim().min(1).max(30),
+  title: z.string().trim().min(1).max(240),
+  description: z.string().trim().min(1).max(10000),
+  category: z.string().max(120),
+  status: z.enum(['confirmed', 'unclear', 'missing']),
+  provenance: z.enum(['source_backed', 'clarification_backed', 'manual_unverified', 'synthetic_gap']),
+  evidenceRefs: z.array(DependencyEvidenceRefSchema).max(40),
+  uncertaintyReason: z.string().max(1000).optional(),
+  updatedAt: z.string().max(80),
+});
+
+export const StoredDependencySchema = z.object({
+  spaceId: z.string().trim().min(1).max(160),
+  from: z.string().trim().min(1).max(160),
+  to: z.string().trim().min(1).max(160),
+  kind: z.enum(['prerequisite', 'data', 'constraint']),
+  explanation: z.string().trim().min(1).max(1500),
+  uncertainty: z.string().trim().min(1).max(1000),
+  evidence: z.string().trim().min(1).max(4000),
+  origin: z.enum(['manual', 'deterministic', 'gemini']),
+  status: z.enum(['proposed', 'approved', 'rejected']),
+  createdAt: z.string().max(80).optional(),
+  reviewedAt: z.string().max(80).optional(),
+  reviewedBy: z.string().max(160).optional(),
+});
+
+export const SuggestDependenciesProjectSchema = z.object({
+  id: z.string().trim().min(1).max(160),
+  name: z.string().trim().min(1).max(160),
+  sourceMessages: z.array(z.object({
+    id: z.string().max(160),
+    originalText: z.string().max(20000),
+  }).passthrough()).max(40),
+  requirements: z.array(DependencyRequirementInputSchema).min(2).max(80),
+  clarificationQuestions: z.array(z.object({
+    id: z.string().max(160),
+    question: z.string().max(1000),
+    linkedRequirementIds: z.array(z.string().max(160)).max(40),
+  }).passthrough()).max(100).default([]),
+  clarificationReplies: z.array(z.object({
+    id: z.string().max(160),
+    replyText: z.string().max(4000),
+  }).passthrough()).max(200).default([]),
+  conflicts: z.array(z.object({
+    id: z.string().max(160),
+    explanation: z.string().max(1500),
+    requirementAId: z.string().max(160),
+    requirementBId: z.string().max(160),
+  }).passthrough()).max(100).default([]),
+  scopeChanges: z.array(z.object({
+    id: z.string().max(160),
+    sourceQuote: z.string().max(4000),
+  }).passthrough()).max(200).default([]),
+  dependencies: z.array(StoredDependencySchema).max(200).optional(),
+}).passthrough();
+
+export const SuggestDependenciesRequestSchema = z.union([
+  z.object({
+    collaborative: z.literal(true),
+    spaceId: z.string().uuid(),
+    mode: AnalysisModeSchema.optional().default('auto'),
+  }).strict(),
+  z.object({
+    collaborative: z.literal(false).optional().default(false),
+    spaceId: z.string().trim().min(1).max(160),
+    project: SuggestDependenciesProjectSchema,
+    mode: AnalysisModeSchema.optional().default('auto'),
+  }).strict(),
+]);
+
 // Strict runtime validation schemas for raw Gemini structured JSON outputs
 
 function normalizedEnum<const T extends readonly [string, ...string[]]>(values: T) {

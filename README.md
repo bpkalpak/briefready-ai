@@ -79,3 +79,9 @@ See [architecture](ARCHITECTURE.md), [security audit](SECURITY_AUDIT.md), [innov
 **Developer:** B P Kalpak  
 **Institution:** Alliance University  
 **Additional project expenditure:** ₹0
+
+### ImpactGraph AI
+
+Managers can open ImpactGraph in the collaborative workspace to propose evidence-backed dependencies, review suggestions and trace how a requirement change affects downstream requirements and acceptance criteria. Select a node or use the accessible requirement list. An arrow from A to B means B depends on A. Only approved edges between confirmed requirements contribute to impact analysis. Select deterministic suggestions to run the workflow without Gemini.
+
+See [PHASE15_IMPACTGRAPH.md](PHASE15_IMPACTGRAPH.md) for verification results and pending gates.

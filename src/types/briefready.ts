@@ -231,6 +231,7 @@ export interface ActivityEvent {
 }
 
 export interface Project {
+  dependencies?: import('../utils/dependencyGraph').Dependency[];
   id: string;
   name: string;
   clientName: string;

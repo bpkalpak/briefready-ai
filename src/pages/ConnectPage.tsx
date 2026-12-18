@@ -23,6 +23,7 @@ function Form({children,submit}:{children:React.ReactNode;submit:(d:FormData)=>P
 export function ConnectPage({onSpaceChange}:{onSpaceChange:(space:Detail|null)=>void}){
   const {activeProject}=useProjectStore();
   const [editor,setEditor]=useState(false);
+  const [editorTab,setEditorTab]=useState<'workspace'|'clarifications'|'risk-monitor'|'dashboard'|'final-brief'|'impact'>('workspace');
   const [source,setSource]=useState<Project|null>(null);
   const [review,setReview]=useState<{packet:string;revision:number;project:Project;before:string;after:string}|null>(null);
   const [linkToken,setLinkToken]=useState(()=>new URLSearchParams(location.hash.split('?')[1]).get('invite')||'');
@@ -38,7 +39,7 @@ export function ConnectPage({onSpaceChange}:{onSpaceChange:(space:Detail|null)=>
   const pending=useRef<{fingerprint:string;id:string} | null>(null);
   const invitationAttempt=useRef<{project:string;email:string;token:string}|null>(null);
   const alive=useRef(true);
-  function signout(){setEditor(false);setReview(null);setSource(null);sessionStorage.removeItem(sessionKey);sessionStorage.removeItem(activeKey);sessionStorage.removeItem('br.connect.selection');setSession('');setSpace(null);setListLoaded(false);setSpaces([]);setInvite('');pending.current=null;invitationAttempt.current=null;}
+  function signout(){setEditor(false);setEditorTab('workspace');setReview(null);setSource(null);sessionStorage.removeItem(sessionKey);sessionStorage.removeItem(activeKey);sessionStorage.removeItem('br.connect.selection');setSession('');setSpace(null);setListLoaded(false);setSpaces([]);setInvite('');pending.current=null;invitationAttempt.current=null;}
   async function api(path:string,body?:unknown){
     const res=await fetch('/api/connect/'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
     const data=await res.json();
@@ -105,7 +106,7 @@ export function ConnectPage({onSpaceChange}:{onSpaceChange:(space:Detail|null)=>
       <Form submit={d=>run(async()=>{await change('redeem',{token:String(d.get('token')).trim()},false);setLinkToken('');})}><label>Invitation code from your manager<input required className={inputStyle} name="token" maxLength={64} value={linkToken} onChange={e=>setLinkToken(e.target.value)} /></label><button className={buttonStyle}>Join project</button></Form>
     </div>
     <div className="swiss-card space-y-3">
-      {!listLoaded ? null : spaces.length===0?<p>No projects yet. Create one or enter your invitation code above.</p>:<label>Project<select className={inputStyle} value={space?.id||''} onChange={e=>{setInvite('');setReview(null);setSource(null);setEditor(false);void run(()=>refresh(e.target.value));}}>{spaces.map(s=><option key={s.id} value={s.id}>{s.title} ({s.role})</option>)}</select></label>}
+      {!listLoaded ? null : spaces.length===0?<p>No projects yet. Create one or enter your invitation code above.</p>:<label>Project<select className={inputStyle} value={space?.id||''} onChange={e=>{setInvite('');setReview(null);setSource(null);setEditor(false);setEditorTab('workspace');void run(()=>refresh(e.target.value));}}>{spaces.map(s=><option key={s.id} value={s.id}>{s.title} ({s.role})</option>)}</select></label>}
       <button className={buttonStyle} onClick={()=>void run(()=>refresh())}>Refresh project</button>
     </div>
     {space && <React.Fragment key={space.id}><div className="swiss-card space-y-3"><p className="swiss-label">{space.role} workspace</p><h2>{space.title} · Revision {space.revision} · {space.role}</h2>
@@ -121,7 +122,7 @@ export function ConnectPage({onSpaceChange}:{onSpaceChange:(space:Detail|null)=>
       {invite && <label>Share this invitation link privately with the invited client<input className={inputStyle} value={location.origin+location.pathname+'#connect?invite='+invite} readOnly onFocus={e=>e.target.select()}/></label>}
       {space.invitations?.map(i=><p key={i.id}>{i.email} · expires {new Date(i.expires).toLocaleString()} <button className={buttonStyle} onClick={()=>void run(()=>change('revoke',{invitation:i.id}))}>Revoke invitation</button></p>)}
       {space.workspace && <button className={buttonStyle} onClick={()=>setEditor(!editor)}>{editor?'Close requirement workspace':'Open collaborative requirement workspace'}</button>}
-      {editor && space.workspace && <ConnectWorkspace key={space.id+space.revision} project={space.workspace} save={project=>void run(()=>change('save',{workspace:project}))} share={project=>{setSource(project);setEditor(false);}}/>}
+      {editor && space.workspace && <ConnectWorkspace key={space.id+space.revision} spaceId={space.id} sessionToken={session} activeTab={editorTab} onTabChange={setEditorTab} project={space.workspace} save={project=>run(()=>change('save',{workspace:project}))} share={project=>{setSource(project);setEditor(false);}}/>}
       {space.clients.length===0?<p>Once your client joins, refresh to publish their first question.</p>:
       <Form key={selected?.id??'manual'} submit={d=>run(async()=>{
         const fields=Object.fromEntries(d);

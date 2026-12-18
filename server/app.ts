@@ -8,7 +8,10 @@ import {
   AnalyzeProjectRequestSchema,
   ClarificationDiffRequestSchema,
   ScopeCreepRequestSchema,
+  SuggestDependenciesProjectSchema,
+  SuggestDependenciesRequestSchema,
 } from './schemas.ts';
+import type { Project } from '../src/types/briefready.ts';
 import {
   applySecurityHeaders,
   createTimeoutMiddleware,
@@ -53,7 +56,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   const standardBody = express.json({ limit: '64kb' });
   const requirementBody = express.json({ limit: '3mb' });
   app.use('/api', (req, res, next) => {
-    const bulk = ['/connect/commands', '/scope/detect-creep', '/brief/acceptance-criteria'].includes(req.path);
+    const bulk = ['/connect/commands', '/scope/detect-creep', '/brief/acceptance-criteria', '/dependencies/suggest'].includes(req.path);
     (bulk ? requirementBody : standardBody)(req, res, next);
   });
 
@@ -189,6 +192,151 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         }
 
         const result = await orchestrator.generateAcceptanceCriteria(parsed.data, res.locals.signal);
+        if (!res.locals.signal.aborted) res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.post(
+    '/api/dependencies/suggest',
+    enforceRateLimit,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const parsed = SuggestDependenciesRequestSchema.safeParse(req.body);
+        if (!parsed.success) {
+          res.status(400).json({
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: parsed.error.issues[0]?.message ?? 'Invalid dependency suggestion request payload.',
+              retryable: false,
+            },
+          });
+          return;
+        }
+
+        const bearer = req.get('authorization');
+        if (bearer && !parsed.data.collaborative) {
+          res.status(400).json({
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'Authenticated dependency suggestions must use collaborative workspace lookup.',
+              retryable: false,
+            },
+          });
+          return;
+        }
+
+        let targetProject: Project;
+        const spaceId = parsed.data.spaceId;
+
+        if (parsed.data.collaborative) {
+          if (!bearer?.startsWith('Bearer ')) {
+            res.status(401).json({
+              error: {
+                code: 'VALIDATION_ERROR',
+                message: 'Sign in again to suggest collaborative dependencies.',
+                retryable: false,
+              },
+            });
+            return;
+          }
+
+          const base = process.env.SUPABASE_URL;
+          const key = process.env.SUPABASE_PUBLISHABLE_KEY;
+          if (!base || !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(base) || !key?.startsWith('sb_publishable_')) {
+            res.status(503).json({
+              error: {
+                code: 'API_UNAVAILABLE',
+                message: 'Connect is unavailable. Could not verify collaborative workspace.',
+                retryable: true,
+              },
+            });
+            return;
+          }
+
+          const callSupabase = (path: string, body?: unknown) =>
+            fetch(base + path, {
+              method: body === undefined ? 'GET' : 'POST',
+              redirect: 'error',
+              signal: AbortSignal.any([AbortSignal.timeout(10_000), res.locals.signal]),
+              headers: {
+                apikey: key,
+                'Content-Type': 'application/json',
+                Authorization: bearer,
+              },
+              body: body === undefined ? undefined : JSON.stringify(body),
+            });
+
+          const identity = await callSupabase('/auth/v1/user');
+          if (identity.status >= 500) {
+            res.status(503).json({
+              error: {
+                code: 'UPSTREAM_ERROR',
+                message: 'Identity service temporarily unavailable.',
+                retryable: true,
+              },
+            });
+            return;
+          }
+          if (!identity.ok) {
+            res.status(401).json({
+              error: {
+                code: 'VALIDATION_ERROR',
+                message: 'Sign in again to continue.',
+                retryable: false,
+              },
+            });
+            return;
+          }
+
+          const access = await callSupabase('/rest/v1/rpc/br_space', { p: spaceId });
+          if (!access.ok) {
+            res.status(access.status === 403 ? 403 : 503).json({
+              error: {
+                code: access.status === 403 ? 'VALIDATION_ERROR' : 'UPSTREAM_ERROR',
+                message: 'Workspace access denied or unavailable.',
+                retryable: access.status !== 403,
+              },
+            });
+            return;
+          }
+
+          const member = (await access.json()) as { role?: string; workspace?: unknown };
+          if (member.role !== 'manager') {
+            res.status(403).json({
+              error: {
+                code: 'VALIDATION_ERROR',
+                message: 'Only project managers can generate collaborative dependency suggestions.',
+                retryable: false,
+              },
+            });
+            return;
+          }
+
+          const workspaceParsed = SuggestDependenciesProjectSchema.safeParse(member.workspace);
+          if (!workspaceParsed.success) {
+            res.status(400).json({
+              error: {
+                code: 'VALIDATION_ERROR',
+                message: 'Collaborative workspace is missing valid requirements for dependency analysis.',
+                retryable: false,
+              },
+            });
+            return;
+          }
+          targetProject = member.workspace as Project;
+        } else {
+          targetProject = parsed.data.project as unknown as Project;
+        }
+
+        const result = await orchestrator.suggestDependencies(
+          targetProject,
+          spaceId,
+          parsed.data.mode,
+          res.locals.signal
+        );
         if (!res.locals.signal.aborted) res.json(result);
       } catch (err) {
         next(err);

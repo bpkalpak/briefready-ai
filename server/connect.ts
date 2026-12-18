@@ -1,6 +1,9 @@
 import express from 'express';
 import { z } from 'zod';
+import { SuggestDependenciesProjectSchema } from './schemas.ts';
 import { SlidingWindowRateLimiter } from './security.ts';
+import type { Project } from '../src/types/briefready.ts';
+import { validateProjectDependencies } from '../src/utils/dependencyGraph.ts';
 
 const uuid = z.string().uuid();
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -8,6 +11,10 @@ const token = z.string().regex(/^[0-9a-f]{64}$/);
 const common = { request_id: uuid };
 const existing = { ...common, p: uuid, expected: z.number().int().positive() };
 const workspace = z.record(z.string(), z.unknown());
+// Saving also supports empty workspaces and a single requirement.
+const graphInputs = SuggestDependenciesProjectSchema.pick({
+  requirements: true, sourceMessages: true, clarificationReplies: true, scopeChanges: true, dependencies: true,
+}).extend({ requirements: z.array(SuggestDependenciesProjectSchema.shape.requirements.element).max(80) });
 const requirement = z.object({id:text(160),projectId:text(160),title:text(240),description:text(4000),questionId:text(160)}).strict();
 const packet = z.object({ packet: uuid }).strict();
 const command = z.discriminatedUnion('op', [
@@ -71,6 +78,24 @@ export function connectRouter() {
           const member=await access.json();
           const required=['respond','signoff'].includes(parsed.data.op)?'client':'manager';
           if(member.role!==required){res.status(403).json({error:'This action requires the '+required+' role.'});return;}
+          if (
+            (parsed.data.op === 'save' ||
+              ((parsed.data.op === 'approve' || parsed.data.op === 'publish') && parsed.data.data.workspace)) &&
+            parsed.data.data.workspace
+          ) {
+            const ws = parsed.data.data.workspace as Record<string, unknown>;
+            if (ws.dependencies !== undefined) {
+              if (!graphInputs.safeParse(ws).success) {
+                res.status(400).json({ error: 'Invalid dependency graph or supporting workspace records.' });
+                return;
+              }
+              const depCheck = validateProjectDependencies(ws as unknown as Project, parsed.data.p);
+              if (!depCheck.ok) {
+                res.status(400).json({ error: depCheck.error ?? 'Invalid dependency graph in workspace.' });
+                return;
+              }
+            }
+          }
         }
         rpc='br_command'; args={p:null,expected:null,...parsed.data};
       }else {res.status(404).json({error:'Unknown Connect operation.'});return;}
