@@ -134,3 +134,9 @@ The SDK is configured for one attempt per request reservation. The per-process d
 ## Phase 8D local verification
 
 The Final Brief and exporters use a shared reviewed-brief projection over stored brief items and current requirements. Requirement transitions invalidate affected criterion approvals. Manual gaps create target-linked clarification questions. Stored human-authored edits and approved baseline snapshots stay separate from this projection. See [the Phase 8D report](PHASE8D_CORRECTNESS_REPORT.md).
+
+## Execution planning
+
+The manager-only planner reads one persisted Connect revision through Express. Its version 1 input selects confirmed baseline requirements and approved ImpactGraph edges. The database snapshots source workspaces separately from append-only plan versions. A manager edit creates a new version and preserves the previous approval. The private tables have RLS and no authenticated table grants. The security-definer RPC checks project membership, request identity, source revision and expected plan sequence under the project lock.
+
+The deterministic generator follows prerequisites and propagates blockers before assigning parallel work waves. The optional server-side provider supplies suggested task text keyed by existing requirement ID. Its output cannot change graph topology or approve work. Review history and drafted test coverage are independent of client sign-off.

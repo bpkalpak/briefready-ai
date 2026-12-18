@@ -1,4 +1,5 @@
 import React from 'react';
+const ExecutionPlanPage = React.lazy(() => import('./ExecutionPlanPage').then(m=>({default:m.ExecutionPlanPage})));
 import { ImpactGraphPage } from './ImpactGraphPage';
 import { ProjectStoreProvider, useProjectStore } from '../context/ProjectStoreContext';
 import { RequirementWorkspacePage } from './RequirementWorkspacePage';
@@ -8,10 +9,11 @@ import { FinalBriefPage } from './FinalBriefPage';
 import { DashboardPage } from './DashboardPage';
 import type { AppPage, Project } from '../types/briefready';
 
-export type CollaborativeTab = 'workspace' | 'clarifications' | 'risk-monitor' | 'dashboard' | 'final-brief' | 'impact';
+export type CollaborativeTab = 'workspace' | 'clarifications' | 'risk-monitor' | 'dashboard' | 'final-brief' | 'impact' | 'plan';
 
 type Props = {
   project: Project;
+  revision: number;
   spaceId: string;
   sessionToken: string;
   activeTab: CollaborativeTab;
@@ -21,6 +23,7 @@ type Props = {
 };
 
 function Editor({
+  revision,
   spaceId,
   sessionToken,
   activeTab,
@@ -32,12 +35,12 @@ function Editor({
   React.useEffect(() => {
     if (currentPage === 'connect') {
       share(activeProject);
-    } else if (activeTab !== 'impact' && currentPage !== activeTab) {
+    } else if (activeTab !== 'impact' && activeTab !== 'plan' && currentPage !== activeTab) {
       onTabChange(currentPage as CollaborativeTab);
     }
   }, [currentPage, activeProject, share, activeTab, onTabChange]);
 
-  const pages: [Exclude<CollaborativeTab, 'impact'> & AppPage, string, React.ReactNode][] = [
+  const pages: [Exclude<CollaborativeTab, 'impact'|'plan'> & AppPage, string, React.ReactNode][] = [
     ['workspace', 'Requirements', <RequirementWorkspacePage />],
     ['clarifications', 'Clarifications', <ClarificationCenterPage />],
     ['risk-monitor', 'Risk monitor', <RiskScopeMonitorPage />],
@@ -72,13 +75,14 @@ function Editor({
         >
           ImpactGraph AI
         </button>
+        <button className="btn-swiss-secondary" aria-pressed={activeTab==='plan'} onClick={()=>onTabChange('plan')}>Brief2Build AI</button>
       </nav>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn-swiss-primary" onClick={() => void save(activeProject)}>
           Save workspace edits
         </button>
       </div>
-      {activeTab === 'impact' ? (
+      {activeTab === 'plan' ? <React.Suspense fallback={<p>Loading plan...</p>}><ExecutionPlanPage spaceId={spaceId} sessionToken={sessionToken} revision={revision}/></React.Suspense> : activeTab === 'impact' ? (
         <ImpactGraphPage spaceId={spaceId} sessionToken={sessionToken} onPersistProject={save} />
       ) : (
         pages.find(([id]) => id === currentPage)?.[2]
@@ -88,7 +92,7 @@ function Editor({
 }
 
 export function ConnectWorkspace({ project, ...actions }: Props) {
-  const initialPage: AppPage = actions.activeTab === 'impact' ? 'workspace' : actions.activeTab;
+  const initialPage: AppPage = actions.activeTab === 'impact' || actions.activeTab === 'plan' ? 'workspace' : actions.activeTab;
   return (
     <ProjectStoreProvider initialProject={project}>
       <InitialTabSync initialPage={initialPage} />

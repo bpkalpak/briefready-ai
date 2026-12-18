@@ -1,3 +1,4 @@
+import { planRouter } from './executionPlans.ts';
 import { connectRouter } from './connect.ts';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { getServerConfig, type ServerConfig } from './config.ts';
@@ -96,6 +97,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     next();
   };
 
+  app.use('/api/plans', enforceRateLimit, planRouter(geminiProvider, () => requestCap.consume()));
   app.use('/api/connect', connectRouter());
 
   app.get('/api/health', (_req: Request, res: Response) => {

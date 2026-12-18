@@ -23,7 +23,7 @@ function Form({children,submit}:{children:React.ReactNode;submit:(d:FormData)=>P
 export function ConnectPage({onSpaceChange}:{onSpaceChange:(space:Detail|null)=>void}){
   const {activeProject}=useProjectStore();
   const [editor,setEditor]=useState(false);
-  const [editorTab,setEditorTab]=useState<'workspace'|'clarifications'|'risk-monitor'|'dashboard'|'final-brief'|'impact'>('workspace');
+  const [editorTab,setEditorTab]=useState<'workspace'|'clarifications'|'risk-monitor'|'dashboard'|'final-brief'|'impact'|'plan'>('workspace');
   const [source,setSource]=useState<Project|null>(null);
   const [review,setReview]=useState<{packet:string;revision:number;project:Project;before:string;after:string}|null>(null);
   const [linkToken,setLinkToken]=useState(()=>new URLSearchParams(location.hash.split('?')[1]).get('invite')||'');
@@ -122,7 +122,7 @@ export function ConnectPage({onSpaceChange}:{onSpaceChange:(space:Detail|null)=>
       {invite && <label>Share this invitation link privately with the invited client<input className={inputStyle} value={location.origin+location.pathname+'#connect?invite='+invite} readOnly onFocus={e=>e.target.select()}/></label>}
       {space.invitations?.map(i=><p key={i.id}>{i.email} · expires {new Date(i.expires).toLocaleString()} <button className={buttonStyle} onClick={()=>void run(()=>change('revoke',{invitation:i.id}))}>Revoke invitation</button></p>)}
       {space.workspace && <button className={buttonStyle} onClick={()=>setEditor(!editor)}>{editor?'Close requirement workspace':'Open collaborative requirement workspace'}</button>}
-      {editor && space.workspace && <ConnectWorkspace key={space.id+space.revision} spaceId={space.id} sessionToken={session} activeTab={editorTab} onTabChange={setEditorTab} project={space.workspace} save={project=>run(()=>change('save',{workspace:project}))} share={project=>{setSource(project);setEditor(false);}}/>}
+      {editor && space.workspace && <ConnectWorkspace revision={space.revision} key={space.id+space.revision} spaceId={space.id} sessionToken={session} activeTab={editorTab} onTabChange={setEditorTab} project={space.workspace} save={project=>run(()=>change('save',{workspace:project}))} share={project=>{setSource(project);setEditor(false);}}/>}
       {space.clients.length===0?<p>Once your client joins, refresh to publish their first question.</p>:
       <Form key={selected?.id??'manual'} submit={d=>run(async()=>{
         const fields=Object.fromEntries(d);
