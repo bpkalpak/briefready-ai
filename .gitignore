@@ -32,3 +32,4 @@ tmp/
 .idea/
 Thumbs.db
 /phase17-gemini-dispatch.jsonl
+/phase17b-flash-lite.jsonl
