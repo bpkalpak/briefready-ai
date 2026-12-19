@@ -3,6 +3,7 @@ import { ArrowRight, FlaskConical, Info, Layers } from 'lucide-react';
 import { useProjectStore } from '../context/ProjectStoreContext';
 import { SYNTHETIC_SCENARIOS } from '../data/syntheticFixtures';
 import { AppPage } from '../types/briefready';
+import { JudgeDemo } from '../components/JudgeDemo';
 
 export const DemoWorkspacePage: React.FC = () => {
   const { activeProject, loadScenarioProject, setCurrentPage } = useProjectStore();
@@ -24,6 +25,8 @@ export const DemoWorkspacePage: React.FC = () => {
           Demo Workspace
         </h1>
       </div>
+
+      <JudgeDemo />
 
       {/* Explicit Synthetic Fixture Transparency Banner */}
       <div className="swiss-card bg-[var(--surface)] p-5 flex items-start gap-3.5">
